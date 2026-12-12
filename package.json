@@ -5,7 +5,9 @@
     "firebase-tools": "^15.38.1"
   },
   "scripts": {
-    "test:rules": "node --test tests/firestore/*.test.js"
+    "test:firestore": "node --test tests/firestore/*.test.js",
+    "test:storage": "node --test tests/storage/*.test.js",
+    "test:rules": "node --test tests/firestore/*.test.js tests/storage/*.test.js"
   },
   "type": "module"
 }
