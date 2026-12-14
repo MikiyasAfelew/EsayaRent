@@ -1,26 +1,28 @@
 package com.renteasy.app.data.repository
 
+import android.content.Context
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
+import com.renteasy.app.data.dto.PropertyDto
+import com.renteasy.app.data.local.PropertyDao
+import com.renteasy.app.data.local.PropertyEntity
 import com.renteasy.app.domain.model.*
 import com.renteasy.app.domain.repository.PropertyRepository
-import com.renteasy.app.data.dto.PropertyDto
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
-import dagger.hilt.android.qualifiers.ApplicationContext
-import android.content.Context
-
 
 @Singleton
 class FirebasePropertyRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
+    private val propertyDao: PropertyDao,
     @ApplicationContext private val context: Context
 ) : PropertyRepository {
 
@@ -89,6 +91,7 @@ class FirebasePropertyRepository @Inject constructor(
                     )
                     for (p in samples) {
                         firestore.collection("properties").document(p.id).set(PropertyDto.fromDomain(p)).await()
+                        propertyDao.insertProperty(PropertyEntity.fromDomain(p))
                     }
                 }
             } catch (e: Exception) {
@@ -98,11 +101,30 @@ class FirebasePropertyRepository @Inject constructor(
     }
 
     override fun getProperties(): Flow<List<Property>> = callbackFlow {
+        // Emit Room local cache first for instant offline startup
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val cachedCount = propertyDao.getPropertyCount()
+                if (cachedCount > 0) {
+                    propertyDao.observeAllProperties().collect { entities ->
+                        val cachedProps = entities.map { it.toDomain() }.filter { 
+                            it.status == PropertyStatus.APPROVED || 
+                            it.status == PropertyStatus.AVAILABLE || 
+                            it.status == PropertyStatus.RESERVED || 
+                            it.status == PropertyStatus.RENTED 
+                        }
+                        trySend(cachedProps)
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("FirebasePropertyRepo", "Room cache fetch error: ${e.message}", e)
+            }
+        }
+
         val subscription = firestore.collection("properties")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     android.util.Log.e("FirebasePropertyRepo", "getProperties error: ${error.message}", error)
-                    trySend(emptyList())
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -115,22 +137,27 @@ class FirebasePropertyRepository @Inject constructor(
                         it.status == PropertyStatus.RENTED 
                     }.sortedByDescending { it.createdAt }
                     trySend(properties)
+
+                    // Upsert into Room DB asynchronously
+                    CoroutineScope(Dispatchers.IO).launch {
+                        try {
+                            val entities = properties.map { PropertyEntity.fromDomain(it) }
+                            propertyDao.insertProperties(entities)
+                        } catch (e: Exception) {
+                            android.util.Log.e("FirebasePropertyRepo", "Room cache update error: ${e.message}", e)
+                        }
+                    }
                 }
             }
         awaitClose { subscription.remove() }
     }
 
     override fun getPropertiesByStatus(status: PropertyStatus): Flow<List<Property>> = callbackFlow {
-        // NOTE: We intentionally avoid .orderBy() here because Firestore requires a composite
-        // index for whereEqualTo+orderBy on different fields. Without the index deployed to the
-        // Firestore console, the query silently returns an empty snapshot for authenticated users.
-        // Sorting is done in-memory instead.
         val subscription = firestore.collection("properties")
             .whereEqualTo("status", status.name)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     android.util.Log.e("FirebasePropertyRepo", "getPropertiesByStatus error: ${error.message}", error)
-                    trySend(emptyList())
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
@@ -144,15 +171,32 @@ class FirebasePropertyRepository @Inject constructor(
     }
 
     override fun getPropertyById(id: String): Flow<Property?> = callbackFlow {
+        // Emit Room cache immediately
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val cached = propertyDao.getPropertyById(id)
+                if (cached != null) {
+                    trySend(cached.toDomain())
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("FirebasePropertyRepo", "Room getPropertyById error: ${e.message}", e)
+            }
+        }
+
         val subscription = firestore.collection("properties").document(id)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
-                    trySend(null)
                     return@addSnapshotListener
                 }
                 if (snapshot != null && snapshot.exists()) {
                     try {
-                        trySend(snapshot.toObject(PropertyDto::class.java)?.toDomain())
+                        val prop = snapshot.toObject(PropertyDto::class.java)?.toDomain()
+                        trySend(prop)
+                        if (prop != null) {
+                            CoroutineScope(Dispatchers.IO).launch {
+                                propertyDao.insertProperty(PropertyEntity.fromDomain(prop))
+                            }
+                        }
                     } catch (e: Exception) {
                         trySend(null)
                     }
@@ -169,7 +213,6 @@ class FirebasePropertyRepository @Inject constructor(
     private suspend fun uploadImageToStorage(uriStr: String, storagePath: String): String {
         val uri = android.net.Uri.parse(uriStr)
         val ref = storage.reference.child(storagePath)
-        // Use putStream via ContentResolver — more reliable than putFile with content:// URIs
         val inputStream = context.contentResolver.openInputStream(uri)
             ?: throw Exception("Cannot read selected image")
         ref.putStream(inputStream).await()
@@ -253,7 +296,6 @@ class FirebasePropertyRepository @Inject constructor(
             val uploadedImages = property.images.mapIndexed { index, img ->
                 if (img.startsWith("content://") || img.startsWith("file:/") || !img.startsWith("http")) {
                     try {
-                        // Upload to Firebase Storage: properties/{propertyId}/{index}.jpg
                         uploadImageToStorage(img, "properties/${property.id}/$index.jpg")
                     } catch (e: Exception) {
                         android.util.Log.e("FirebasePropertyRepo", "Firebase Storage upload failed: ${e.message}. Attempting Base64 fallback.", e)
@@ -265,12 +307,13 @@ class FirebasePropertyRepository @Inject constructor(
                         }
                     }
                 } else {
-                    img // already remote HTTPS URL
+                    img
                 }
             }
             val propertyWithUrls = property.copy(images = uploadedImages)
             val dto = PropertyDto.fromDomain(propertyWithUrls)
             firestore.collection("properties").document(property.id).set(dto).await()
+            propertyDao.insertProperty(PropertyEntity.fromDomain(propertyWithUrls))
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -327,10 +370,10 @@ class FirebasePropertyRepository @Inject constructor(
                 "category" to property.category.name
             )
             firestore.collection("properties").document(property.id).update(updates).await()
+            propertyDao.insertProperty(PropertyEntity.fromDomain(property))
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 }
-
