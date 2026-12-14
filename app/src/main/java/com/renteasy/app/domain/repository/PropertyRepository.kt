@@ -2,8 +2,15 @@ package com.renteasy.app.domain.repository
 
 import com.renteasy.app.domain.model.Property
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 interface PropertyRepository {
+    /** True when the last Firestore sync failed and cached data is being shown. */
+    val isOffline: StateFlow<Boolean>
+
+    /** Epoch millis of the last successful network sync, or the newest cache entry. */
+    val lastSynced: StateFlow<Long?>
+
     fun getProperties(): Flow<List<Property>>
     fun getPropertiesByStatus(status: com.renteasy.app.domain.model.PropertyStatus): Flow<List<Property>>
     fun getPropertyById(id: String): Flow<Property?>

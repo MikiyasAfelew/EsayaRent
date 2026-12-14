@@ -2,6 +2,7 @@ package com.renteasy.app.ui.screens.checkout
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.renteasy.app.data.network.NetworkMonitor
 import com.renteasy.app.domain.model.*
 import com.renteasy.app.domain.repository.AuthRepository
 import com.renteasy.app.domain.repository.BookingRepository
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 const val PAYMENT_UNAVAILABLE_MESSAGE = "Online payment is not available yet. You have not been charged."
+const val OFFLINE_PAYMENT_MESSAGE = "You're offline. Connect to the internet to continue."
 
 /**
  * Checkout fails closed: the app never talks to Chapa and never marks a payment as successful.
@@ -27,6 +29,7 @@ class CheckoutViewModel @Inject constructor(
     // Kept so the unit test can prove checkout never writes a booking or payment status.
     @Suppress("unused") private val bookingRepository: BookingRepository,
     private val authRepository: AuthRepository,
+    private val networkMonitor: NetworkMonitor,
     @PaymentDemoEnabled private val paymentDemoEnabled: Boolean
 ) : ViewModel() {
 
@@ -35,6 +38,13 @@ class CheckoutViewModel @Inject constructor(
 
     private val currentUser = authRepository.currentUser
 
+    init {
+        viewModelScope.launch {
+            networkMonitor.isOnline.collect { online ->
+                _uiState.update { it.copy(isOnline = online) }
+            }
+        }
+    }
 
     fun loadProperty(propertyId: String) {
         viewModelScope.launch {
@@ -81,6 +91,11 @@ class CheckoutViewModel @Inject constructor(
     fun initiateChapaPayment() {
         val state = _uiState.value
         if (state.property == null || state.user == null) return
+
+        if (!state.isOnline) {
+            _uiState.update { it.copy(isProcessing = false, error = OFFLINE_PAYMENT_MESSAGE) }
+            return
+        }
 
         if (!paymentDemoEnabled) {
             _uiState.update { it.copy(isProcessing = false, error = PAYMENT_UNAVAILABLE_MESSAGE) }
@@ -139,6 +154,7 @@ data class CheckoutUiState(
     val phone: String = "",
     val isLoading: Boolean = false,
     val isProcessing: Boolean = false,
+    val isOnline: Boolean = true,
     val showChapaGateway: Boolean = false,
     // True after the debug-only demo finishes. It is not a payment and no booking exists.
     val demoCompleted: Boolean = false,

@@ -28,7 +28,10 @@ data class Property(
     val ownerRating: Float = 0f,
     val ownerAvatarUrl: String? = null,
     val occupancyRate: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationPrecision: String? = null
 )
 
 enum class PropertyCategory(val label: String) {

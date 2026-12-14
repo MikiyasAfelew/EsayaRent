@@ -1,0 +1,177 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Users: owner can create/update safe profile fields only;
+    // trust and aggregate fields are locked against client modification.
+    match /users/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow create: if isSelf(uid)
+        && (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false)
+        && (!('verificationLevel' in request.resource.data) || request.resource.data.verificationLevel == 'BASIC')
+        && !('rating' in request.resource.data)
+        && !('reviewCount' in request.resource.data);
+      allow update: if isSelf(uid)
+        && !request.resource.data.diff(resource.data).affectedKeys()
+             .hasAny(['isAdmin', 'rating', 'reviewCount', 'isOwner', 'joinedAt'])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verificationLevel'])
+          || (
+            resource.data.verificationLevel == 'BASIC'
+            && request.resource.data.verificationLevel == 'PENDING_REVIEW'
+          )
+        );
+      allow delete: if false;
+
+      match /price_alerts/{alertId} {
+        allow read, write: if isSelf(uid);
+      }
+
+      match /devices/{token} {
+        allow read, write: if isSelf(uid);
+      }
+    }
+
+    // Properties: public read for approved/active listings; owner can create PENDING
+    // and edit safe listing details, but cannot self-approve or alter ratings.
+    match /properties/{id} {
+      allow read: if resource.data.status in ['APPROVED', 'AVAILABLE', 'RESERVED', 'RENTED']
+        || isAdmin()
+        || (signedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.status == 'PENDING'
+        && (!('verified' in request.resource.data) || request.resource.data.verified == false)
+        && (!('isVerified' in request.resource.data) || request.resource.data.isVerified == false)
+        && (!('ownerRating' in request.resource.data) || request.resource.data.ownerRating == 0)
+        && (!('occupancyRate' in request.resource.data) || request.resource.data.occupancyRate == 0)
+        && (!('averageRating' in request.resource.data) || request.resource.data.averageRating == 0)
+        && (!('reviewCount' in request.resource.data) || request.resource.data.reviewCount == 0);
+      allow update: if isAdmin()
+        || (signedIn()
+            && resource.data.ownerId == request.auth.uid
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                 .hasAny(['status', 'verified', 'isVerified', 'ownerRating', 'occupancyRate',
+                          'ownerId', 'averageRating', 'reviewCount']));
+      allow delete: if isAdmin()
+        || (signedIn()
+            && resource.data.ownerId == request.auth.uid
+            && resource.data.status == 'PENDING');
+
+      match /reviews/{reviewId} {
+        allow read: if true;
+        allow write: if false;
+      }
+    }
+
+    // Trusted Worker-only writes: bookings, payments, audit logs, outbox, alert matches, admins.
+    match /bookings/{id} {
+      allow read: if signedIn() && (
+        resource.data.userId == request.auth.uid
+        || resource.data.ownerId == request.auth.uid
+        || isAdmin()
+      );
+      allow write: if false;
+    }
+
+    match /payments/{txRef} {
+      allow read: if signedIn() && (
+        resource.data.userId == request.auth.uid
+        || isAdmin()
+      );
+      allow write: if false;
+    }
+
+    match /admin_audit_logs/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /notifications_outbox/{id} {
+      allow read, write: if false;
+    }
+
+    match /alert_matches/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /admins/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow write: if false;
+    }
+
+    // Verifications: applicant or admin read; applicant may submit PENDING_REVIEW only.
+    match /verifications/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow create: if isSelf(uid)
+        && request.resource.data.userId == uid
+        && request.resource.data.status == 'PENDING_REVIEW';
+      allow update: if isSelf(uid)
+        && request.resource.data.userId == uid
+        && request.resource.data.status == 'PENDING_REVIEW'
+        && resource.data.status in ['PENDING_REVIEW', 'REJECTED'];
+      allow delete: if false;
+    }
+
+    // Chats & messages: participants only; senderId must match authenticated user.
+    match /chats/{chatId} {
+      allow read: if isAdmin() || (signedIn() && (
+        resource.data.renterId == request.auth.uid
+        || resource.data.ownerId == request.auth.uid
+      ));
+      allow create: if signedIn() && (
+        request.resource.data.renterId == request.auth.uid
+        || request.resource.data.ownerId == request.auth.uid
+      );
+      allow update: if signedIn()
+        && (resource.data.renterId == request.auth.uid || resource.data.ownerId == request.auth.uid)
+        && request.resource.data.renterId == resource.data.renterId
+        && request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if signedIn() && (
+          get(/databases/$(database)/documents/chats/$(chatId)).data.renterId == request.auth.uid
+          || get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid
+        );
+        allow create: if signedIn()
+          && request.resource.data.senderId == request.auth.uid
+          && (
+            get(/databases/$(database)/documents/chats/$(chatId)).data.renterId == request.auth.uid
+            || get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // Reports & support tickets: authenticated user can create their own OPEN entry.
+    match /reports/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.reporterId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'OPEN';
+      allow update, delete: if isAdmin();
+    }
+
+    match /support_tickets/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'OPEN';
+      allow update, delete: if isAdmin();
+    }
+  }
+}

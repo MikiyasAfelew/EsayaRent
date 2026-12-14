@@ -152,12 +152,21 @@ fun CheckoutScreen(
                         modifier = Modifier.fillMaxWidth().navigationBarsPadding()
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
+                            if (!uiState.isOnline) {
+                                Text(
+                                    text = "You're offline. Payment is unavailable until the connection returns.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(bottom = 8.dp).fillMaxWidth(),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
                             Button(
                                 onClick = { viewModel.initiateChapaPayment() },
                                 modifier = Modifier.fillMaxWidth().height(64.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = ChapaGreen), // Chapa Theme Green
                                 shape = RoundedCornerShape(16.dp),
-                                enabled = !uiState.isProcessing && !uiState.demoCompleted && uiState.fullName.isNotBlank() && uiState.email.isNotBlank()
+                                enabled = uiState.isOnline && !uiState.isProcessing && !uiState.demoCompleted && uiState.fullName.isNotBlank() && uiState.email.isNotBlank()
                             ) {
                                 if (uiState.isProcessing) {
                                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))

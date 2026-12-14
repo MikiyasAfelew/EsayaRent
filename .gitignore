@@ -1,0 +1,47 @@
+# Gradle & Android build outputs
+.gradle/
+build/
+**/build/
+local.properties
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Android Studio / IntelliJ user-specific files
+.idea/caches/
+.idea/workspace.xml
+.idea/tasks.xml
+.idea/usage.statistics.xml
+.idea/dictionaries
+.idea/shelf/
+*.iml
+
+# Packages, backups & binaries
+*.apk
+*.aab
+*.ap_
+*.dex
+*.backup
+application.backup
+
+# Secrets, signing keys & service accounts (never commit)
+*.jks
+*.keystore
+*service-account*.json
+*firebase-adminsdk*.json
+.env
+.env.*
+.dev.vars
+
+# Firebase Emulator, Node & Cloudflare Worker
+node_modules/
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+.wrangler/
+server/dist/
+
+# OS files
+.DS_Store
+Thumbs.db

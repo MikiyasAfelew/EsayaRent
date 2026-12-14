@@ -1,46 +1,78 @@
 package com.renteasy.app.data
 
-import android.content.Context
-import android.content.SharedPreferences
-import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.renteasy.app.data.local.FavoriteDao
+import com.renteasy.app.data.local.FavoriteEntity
+import com.renteasy.app.data.session.SessionProvider
+import com.renteasy.app.di.IoDispatcher
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Room-backed favourites, scoped to the signed-in user.
+ *
+ * Favourites survive restarts while the user stays signed in and are cleared on logout so
+ * another account on the same device can never see them.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class FavoritesManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    private val favoriteDao: FavoriteDao,
+    private val sessionProvider: SessionProvider,
+    @IoDispatcher ioDispatcher: CoroutineDispatcher
 ) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("renteasy_favorites", Context.MODE_PRIVATE)
-    
-    private val _favoriteIds = MutableStateFlow<Set<String>>(getFavoritesFromPrefs())
-    val favoriteIds: StateFlow<Set<String>> = _favoriteIds.asStateFlow()
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val toggleMutex = Mutex()
 
-    private fun getFavoritesFromPrefs(): Set<String> {
-        // String set returned by getStringSet must not be modified directly.
-        // Copying it to a new Set is required.
-        val set = prefs.getStringSet("favorite_ids", emptySet()) ?: emptySet()
-        return set.toSet()
-    }
-
-    private fun saveFavoritesToPrefs(favorites: Set<String>) {
-        prefs.edit().putStringSet("favorite_ids", favorites).apply()
-    }
-
-    fun isFavorite(propertyId: String): Boolean {
-        return _favoriteIds.value.contains(propertyId)
-    }
-
-    fun toggleFavorite(propertyId: String) {
-        val current = _favoriteIds.value.toMutableSet()
-        if (current.contains(propertyId)) {
-            current.remove(propertyId)
-        } else {
-            current.add(propertyId)
+    val favoriteIds: StateFlow<Set<String>> = sessionProvider.userId
+        .flatMapLatest { userId ->
+            if (userId == null) {
+                flowOf(emptyList())
+            } else {
+                favoriteDao.observeIds(userId)
+            }
         }
-        _favoriteIds.value = current
-        saveFavoritesToPrefs(current)
+        .map { it.toSet() }
+        .stateIn(scope, SharingStarted.Eagerly, emptySet())
+
+    init {
+        scope.launch {
+            var previousUserId: String? = null
+            var hasResolvedSession = false
+            sessionProvider.userId.collect { userId ->
+                // FirebaseAuth.currentUser can be null for a moment while a persisted
+                // session is restored. Only a real signed-in -> signed-out transition
+                // must wipe favourites, so the very first emission is never treated as
+                // a logout.
+                if (hasResolvedSession && previousUserId != null && userId == null) {
+                    favoriteDao.clearAll()
+                }
+                previousUserId = userId
+                hasResolvedSession = true
+            }
+        }
+    }
+
+    suspend fun toggleFavorite(propertyId: String) {
+        val userId = sessionProvider.userId.value ?: return
+        toggleMutex.withLock {
+            if (favoriteDao.isFavorite(userId, propertyId)) {
+                favoriteDao.delete(userId, propertyId)
+            } else {
+                favoriteDao.insert(FavoriteEntity(propertyId = propertyId, userId = userId))
+            }
+        }
     }
 }

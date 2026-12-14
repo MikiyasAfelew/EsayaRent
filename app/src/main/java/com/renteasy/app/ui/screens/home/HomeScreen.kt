@@ -49,6 +49,8 @@ fun HomeScreen(
     val properties by viewModel.properties.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
+    val isOffline by viewModel.isOffline.collectAsState()
+    val lastSynced by viewModel.lastSynced.collectAsState()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -140,6 +142,18 @@ fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(24.dp))
+            }
+
+            // ── Offline Cache Banner ─────────────────────────────────────────────
+            if (isOffline) {
+                item {
+                    com.renteasy.app.ui.components.OfflineBanner(
+                        visible = true,
+                        lastSynced = lastSynced,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    Spacer(Modifier.height(20.dp))
+                }
             }
 
             // ── Discovery Feed Title ──

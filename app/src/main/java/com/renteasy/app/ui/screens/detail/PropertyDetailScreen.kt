@@ -63,6 +63,7 @@ fun PropertyDetailScreen(
     var showVerificationDialog by remember { mutableStateOf(false) }
     var showPendingDialog by remember { mutableStateOf(false) }
     val isFavourite by viewModel.isFavourite.collectAsState()
+    val isOnline by viewModel.isOnline.collectAsState()
     val ownerPhone by contactViewModel.ownerPhone.collectAsState()
 
     LaunchedEffect(property?.ownerId, isGuest) {
@@ -305,15 +306,18 @@ fun PropertyDetailScreen(
             }
 
             // ── Book Now CTA ──────────────────────────────────────────────────
-            val isBookable = p.status != PropertyStatus.RENTED && p.status != PropertyStatus.RESERVED
-            val buttonText = when (p.status) {
-                PropertyStatus.RENTED -> "Already Rented / Booked"
-                PropertyStatus.RESERVED -> "Reserved (Pending Payment)"
+            val isBookable = isOnline &&
+                p.status != PropertyStatus.RENTED && p.status != PropertyStatus.RESERVED
+            val buttonText = when {
+                !isOnline -> "Offline — booking unavailable"
+                p.status == PropertyStatus.RENTED -> "Already Rented / Booked"
+                p.status == PropertyStatus.RESERVED -> "Reserved (Pending Payment)"
                 else -> "Book Now"
             }
-            val buttonColor = when (p.status) {
-                PropertyStatus.RENTED -> Color.Gray
-                PropertyStatus.RESERVED -> Color(0xFFD97706) // Amber/Orange
+            val buttonColor = when {
+                !isOnline -> Color.Gray
+                p.status == PropertyStatus.RENTED -> Color.Gray
+                p.status == PropertyStatus.RESERVED -> Color(0xFFD97706) // Amber/Orange
                 else -> MaterialTheme.colorScheme.primary
             }
 
