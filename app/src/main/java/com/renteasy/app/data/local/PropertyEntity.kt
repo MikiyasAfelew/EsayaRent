@@ -4,10 +4,16 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.renteasy.app.data.dto.AmenityDto
 import com.renteasy.app.domain.model.Property
 import com.renteasy.app.domain.model.PropertyCategory
 import com.renteasy.app.domain.model.PropertyStatus
 
+/**
+ * Room cache for public listing data only.
+ *
+ * Bookings, payments, verifications and identity documents must never be stored here.
+ */
 @Entity(tableName = "properties")
 data class PropertyEntity(
     @PrimaryKey val id: String,
@@ -34,23 +40,19 @@ data class PropertyEntity(
     val ownerAvatarUrl: String?,
     val occupancyRate: Int,
     val createdAt: Long,
-    val cachedAt: Long = System.currentTimeMillis()
+    val cachedAt: Long,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationPrecision: String? = null
 ) {
     fun toDomain(): Property {
-        val gson = Gson()
-        val stringListType = object : TypeToken<List<String>>() {}.type
-        val imagesList: List<String> = try {
-            gson.fromJson(imagesJson, stringListType) ?: emptyList()
-        } catch (e: Exception) {
-            emptyList()
-        }
+        val images = runCatching {
+            gson.fromJson<List<String>>(imagesJson, imagesType)
+        }.getOrNull() ?: emptyList()
 
-        val amenityDtoType = object : TypeToken<List<com.renteasy.app.data.dto.AmenityDto>>() {}.type
-        val amenitiesList: List<com.renteasy.app.data.dto.AmenityDto> = try {
-            gson.fromJson(amenitiesJson, amenityDtoType) ?: emptyList()
-        } catch (e: Exception) {
-            emptyList()
-        }
+        val amenities = runCatching {
+            gson.fromJson<List<AmenityDto>>(amenitiesJson, amenitiesType)
+        }.getOrNull() ?: emptyList()
 
         return Property(
             id = id,
@@ -61,7 +63,7 @@ data class PropertyEntity(
             currency = currency,
             isVerified = isVerified,
             status = try { PropertyStatus.valueOf(status) } catch (e: Exception) { PropertyStatus.PENDING },
-            images = imagesList,
+            images = images,
             category = try { PropertyCategory.valueOf(category) } catch (e: Exception) { PropertyCategory.HOUSE },
             bedrooms = bedrooms,
             bathrooms = bathrooms,
@@ -70,50 +72,53 @@ data class PropertyEntity(
             floorNumber = floorNumber,
             hasParkingSpace = hasParkingSpace,
             description = description,
-            amenities = amenitiesList.map { it.toDomain() },
+            amenities = amenities.map { it.toDomain() },
             ownerId = ownerId,
             ownerName = ownerName,
             ownerRating = ownerRating,
             ownerAvatarUrl = ownerAvatarUrl,
             occupancyRate = occupancyRate,
-            createdAt = createdAt
+            createdAt = createdAt,
+            latitude = latitude,
+            longitude = longitude,
+            locationPrecision = locationPrecision
         )
     }
 
     companion object {
-        fun fromDomain(p: Property): PropertyEntity {
-            val gson = Gson()
-            val imagesJsonStr = gson.toJson(p.images)
-            val amenityDtos = p.amenities.map { com.renteasy.app.data.dto.AmenityDto.fromDomain(it) }
-            val amenitiesJsonStr = gson.toJson(amenityDtos)
+        private val gson = Gson()
+        private val imagesType = object : TypeToken<List<String>>() {}.type
+        private val amenitiesType = object : TypeToken<List<AmenityDto>>() {}.type
 
-            return PropertyEntity(
-                id = p.id,
-                title = p.title,
-                location = p.location,
-                district = p.district,
-                pricePerMonth = p.pricePerMonth,
-                currency = p.currency,
-                isVerified = p.isVerified,
-                status = p.status.name,
-                imagesJson = imagesJsonStr,
-                category = p.category.name,
-                bedrooms = p.bedrooms,
-                bathrooms = p.bathrooms,
-                areaM2 = p.areaM2,
-                rooms = p.rooms,
-                floorNumber = p.floorNumber,
-                hasParkingSpace = p.hasParkingSpace,
-                description = p.description,
-                amenitiesJson = amenitiesJsonStr,
-                ownerId = p.ownerId,
-                ownerName = p.ownerName,
-                ownerRating = p.ownerRating,
-                ownerAvatarUrl = p.ownerAvatarUrl,
-                occupancyRate = p.occupancyRate,
-                createdAt = p.createdAt,
-                cachedAt = System.currentTimeMillis()
-            )
-        }
+        fun fromDomain(property: Property, cachedAt: Long = System.currentTimeMillis()) = PropertyEntity(
+            id = property.id,
+            title = property.title,
+            location = property.location,
+            district = property.district,
+            pricePerMonth = property.pricePerMonth,
+            currency = property.currency,
+            isVerified = property.isVerified,
+            status = property.status.name,
+            imagesJson = gson.toJson(property.images),
+            category = property.category.name,
+            bedrooms = property.bedrooms,
+            bathrooms = property.bathrooms,
+            areaM2 = property.areaM2,
+            rooms = property.rooms,
+            floorNumber = property.floorNumber,
+            hasParkingSpace = property.hasParkingSpace,
+            description = property.description,
+            amenitiesJson = gson.toJson(property.amenities.map { AmenityDto.fromDomain(it) }),
+            ownerId = property.ownerId,
+            ownerName = property.ownerName,
+            ownerRating = property.ownerRating,
+            ownerAvatarUrl = property.ownerAvatarUrl,
+            occupancyRate = property.occupancyRate,
+            createdAt = property.createdAt,
+            cachedAt = cachedAt,
+            latitude = property.latitude,
+            longitude = property.longitude,
+            locationPrecision = property.locationPrecision
+        )
     }
 }

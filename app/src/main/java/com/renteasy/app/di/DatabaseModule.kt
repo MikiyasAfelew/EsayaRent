@@ -3,6 +3,7 @@ package com.renteasy.app.di
 import android.content.Context
 import androidx.room.Room
 import com.renteasy.app.data.local.AppDatabase
+import com.renteasy.app.data.local.FavoriteDao
 import com.renteasy.app.data.local.PropertyDao
 import dagger.Module
 import dagger.Provides
@@ -17,19 +18,12 @@ object DatabaseModule {
 
     @Provides
     @Singleton
-    fun provideAppDatabase(
-        @ApplicationContext context: Context
-    ): AppDatabase {
-        return Room.databaseBuilder(
-            context,
-            AppDatabase::class.java,
-            "renteasy_database.db"
-        ).fallbackToDestructiveMigration().build()
-    }
+    fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
+        Room.databaseBuilder(context, AppDatabase::class.java, "renteasy.db").build()
 
     @Provides
-    @Singleton
-    fun providePropertyDao(database: AppDatabase): PropertyDao {
-        return database.propertyDao()
-    }
+    fun providePropertyDao(database: AppDatabase): PropertyDao = database.propertyDao()
+
+    @Provides
+    fun provideFavoriteDao(database: AppDatabase): FavoriteDao = database.favoriteDao()
 }

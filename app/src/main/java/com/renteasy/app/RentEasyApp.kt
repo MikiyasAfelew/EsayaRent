@@ -5,10 +5,20 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.renteasy.app.data.FavoritesManager
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 
 @HiltAndroidApp
 class RentEasyApp : Application(), ImageLoaderFactory {
+
+    /**
+     * Eagerly created so the session observer is active even if the user never opens a screen
+     * that injects it. This guarantees favourites are cleared immediately on logout.
+     */
+    @Suppress("unused")
+    @Inject
+    lateinit var favoritesManager: FavoritesManager
 
     /**
      * Global Coil ImageLoader used by every AsyncImage in the app.

@@ -1,33 +1,54 @@
 package com.renteasy.app.data.repository
 
-import android.content.Context
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
-import com.renteasy.app.data.dto.PropertyDto
 import com.renteasy.app.data.local.PropertyDao
 import com.renteasy.app.data.local.PropertyEntity
+import com.renteasy.app.di.IoDispatcher
 import com.renteasy.app.domain.model.*
 import com.renteasy.app.domain.repository.PropertyRepository
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.renteasy.app.data.dto.PropertyDto
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import dagger.hilt.android.qualifiers.ApplicationContext
+import android.content.Context
+
 
 @Singleton
 class FirebasePropertyRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val propertyDao: PropertyDao,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @ApplicationContext private val context: Context
 ) : PropertyRepository {
 
+    private val _isOffline = MutableStateFlow(false)
+    override val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
+
+    private val _lastSynced = MutableStateFlow<Long?>(null)
+    override val lastSynced: StateFlow<Long?> = _lastSynced.asStateFlow()
+
+    private val cacheMutex = Mutex()
+
     init {
-        CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(SupervisorJob() + ioDispatcher).launch {
             try {
                 val snapshot = firestore.collection("properties").limit(1).get().await()
                 if (snapshot.isEmpty) {
@@ -91,7 +112,6 @@ class FirebasePropertyRepository @Inject constructor(
                     )
                     for (p in samples) {
                         firestore.collection("properties").document(p.id).set(PropertyDto.fromDomain(p)).await()
-                        propertyDao.insertProperty(PropertyEntity.fromDomain(p))
                     }
                 }
             } catch (e: Exception) {
@@ -101,66 +121,65 @@ class FirebasePropertyRepository @Inject constructor(
     }
 
     override fun getProperties(): Flow<List<Property>> = callbackFlow {
-        // Emit Room local cache first for instant offline startup
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val cachedCount = propertyDao.getPropertyCount()
-                if (cachedCount > 0) {
-                    propertyDao.observeAllProperties().collect { entities ->
-                        val cachedProps = entities.map { it.toDomain() }.filter { 
-                            it.status == PropertyStatus.APPROVED || 
-                            it.status == PropertyStatus.AVAILABLE || 
-                            it.status == PropertyStatus.RESERVED || 
-                            it.status == PropertyStatus.RENTED 
-                        }
-                        trySend(cachedProps)
-                    }
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("FirebasePropertyRepo", "Room cache fetch error: ${e.message}", e)
-            }
+        // Cache first: Room immediately emits whatever was stored by the previous successful sync.
+        val cacheJob = launch {
+            propertyDao.observeAll()
+                .map { entities -> entities.mapNotNull { it.toPublicDomainOrNull() } }
+                .distinctUntilChanged()
+                .collect { trySend(it) }
+        }
+
+        launch {
+            propertyDao.lastCachedAt()?.let { _lastSynced.value = it }
         }
 
         val subscription = firestore.collection("properties")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     android.util.Log.e("FirebasePropertyRepo", "getProperties error: ${error.message}", error)
+                    _isOffline.value = true
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
-                    val properties = snapshot.toObjects(PropertyDto::class.java).mapNotNull { dto ->
-                        try { dto.toDomain() } catch (e: Exception) { null }
-                    }.filter { 
-                        it.status == PropertyStatus.APPROVED || 
-                        it.status == PropertyStatus.AVAILABLE || 
-                        it.status == PropertyStatus.RESERVED || 
-                        it.status == PropertyStatus.RENTED 
-                    }.sortedByDescending { it.createdAt }
-                    trySend(properties)
-
-                    // Upsert into Room DB asynchronously
-                    CoroutineScope(Dispatchers.IO).launch {
-                        try {
-                            val entities = properties.map { PropertyEntity.fromDomain(it) }
-                            propertyDao.insertProperties(entities)
-                        } catch (e: Exception) {
-                            android.util.Log.e("FirebasePropertyRepo", "Room cache update error: ${e.message}", e)
+                    val properties = snapshot.documents.mapNotNull { document ->
+                        try { document.toObject(PropertyDto::class.java)?.toDomain() } catch (e: Exception) { null }
+                    }.filter { it.isPubliclyVisible() }
+                        .sortedByDescending { it.createdAt }
+                    launch {
+                        // Firestore's own cache can be empty or stale before the first
+                        // server response. Only an authoritative server snapshot may
+                        // replace the Room cache; cache snapshots must never delete
+                        // rows or refresh cachedAt (which would defeat eviction).
+                        if (!snapshot.metadata.isFromCache) {
+                            persistPublicSnapshot(properties)
+                            _lastSynced.value = System.currentTimeMillis()
+                            _isOffline.value = false
                         }
                     }
                 }
             }
-        awaitClose { subscription.remove() }
-    }
+        awaitClose {
+            subscription.remove()
+            cacheJob.cancel()
+        }
+    }.flowOn(ioDispatcher)
 
     override fun getPropertiesByStatus(status: PropertyStatus): Flow<List<Property>> = callbackFlow {
+        // NOTE: We intentionally avoid .orderBy() here because Firestore requires a composite
+        // index for whereEqualTo+orderBy on different fields. Without the index deployed to the
+        // Firestore console, the query silently returns an empty snapshot for authenticated users.
+        // Sorting is done in-memory instead.
         val subscription = firestore.collection("properties")
             .whereEqualTo("status", status.name)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     android.util.Log.e("FirebasePropertyRepo", "getPropertiesByStatus error: ${error.message}", error)
+                    _isOffline.value = true
+                    trySend(emptyList())
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
+                    recordNetworkSync(snapshot.metadata.isFromCache)
                     val properties = snapshot.toObjects(PropertyDto::class.java).mapNotNull { dto ->
                         try { dto.toDomain() } catch (e: Exception) { null }
                     }.sortedByDescending { it.createdAt }
@@ -171,41 +190,51 @@ class FirebasePropertyRepository @Inject constructor(
     }
 
     override fun getPropertyById(id: String): Flow<Property?> = callbackFlow {
-        // Emit Room cache immediately
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val cached = propertyDao.getPropertyById(id)
-                if (cached != null) {
-                    trySend(cached.toDomain())
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("FirebasePropertyRepo", "Room getPropertyById error: ${e.message}", e)
-            }
+        val cacheJob = launch {
+            propertyDao.observeById(id)
+                .map { it?.toPublicDomainOrNull() }
+                .distinctUntilChanged()
+                .collect { trySend(it) }
         }
 
         val subscription = firestore.collection("properties").document(id)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
+                    android.util.Log.e("FirebasePropertyRepo", "getPropertyById error: ${error.message}", error)
+                    _isOffline.value = true
                     return@addSnapshotListener
                 }
-                if (snapshot != null && snapshot.exists()) {
-                    try {
-                        val prop = snapshot.toObject(PropertyDto::class.java)?.toDomain()
-                        trySend(prop)
-                        if (prop != null) {
-                            CoroutineScope(Dispatchers.IO).launch {
-                                propertyDao.insertProperty(PropertyEntity.fromDomain(prop))
-                            }
+                if (snapshot != null) {
+                    val property = if (snapshot.exists()) {
+                        try {
+                            snapshot.toObject(PropertyDto::class.java)?.toDomain()
+                        } catch (e: Exception) {
+                            null
                         }
-                    } catch (e: Exception) {
-                        trySend(null)
+                    } else {
+                        null
                     }
-                } else {
-                    trySend(null)
+                    launch {
+                        // A cache-sourced snapshot must neither wipe the Room copy nor
+                        // refresh cachedAt; only an authoritative server response may
+                        // update the offline cache.
+                        if (!snapshot.metadata.isFromCache) {
+                            cacheProperty(id, property)
+                            _lastSynced.value = System.currentTimeMillis()
+                            _isOffline.value = false
+                        }
+                        // A cache-sourced "missing document" must not hide a Room row.
+                        if (property != null || !snapshot.metadata.isFromCache) {
+                            trySend(property)
+                        }
+                    }
                 }
             }
-        awaitClose { subscription.remove() }
-    }
+        awaitClose {
+            subscription.remove()
+            cacheJob.cancel()
+        }
+    }.flowOn(ioDispatcher)
 
     private val storage = FirebaseStorage.getInstance()
 
@@ -213,6 +242,7 @@ class FirebasePropertyRepository @Inject constructor(
     private suspend fun uploadImageToStorage(uriStr: String, storagePath: String): String {
         val uri = android.net.Uri.parse(uriStr)
         val ref = storage.reference.child(storagePath)
+        // Use putStream via ContentResolver — more reliable than putFile with content:// URIs
         val inputStream = context.contentResolver.openInputStream(uri)
             ?: throw Exception("Cannot read selected image")
         ref.putStream(inputStream).await()
@@ -296,6 +326,7 @@ class FirebasePropertyRepository @Inject constructor(
             val uploadedImages = property.images.mapIndexed { index, img ->
                 if (img.startsWith("content://") || img.startsWith("file:/") || !img.startsWith("http")) {
                     try {
+                        // Upload to Firebase Storage: properties/{propertyId}/{index}.jpg
                         uploadImageToStorage(img, "properties/${property.id}/$index.jpg")
                     } catch (e: Exception) {
                         android.util.Log.e("FirebasePropertyRepo", "Firebase Storage upload failed: ${e.message}. Attempting Base64 fallback.", e)
@@ -307,13 +338,14 @@ class FirebasePropertyRepository @Inject constructor(
                         }
                     }
                 } else {
-                    img
+                    img // already remote HTTPS URL
                 }
             }
             val propertyWithUrls = property.copy(images = uploadedImages)
             val dto = PropertyDto.fromDomain(propertyWithUrls)
+            // Firestore is the source of truth; only update the cache after the write succeeds.
             firestore.collection("properties").document(property.id).set(dto).await()
-            propertyDao.insertProperty(PropertyEntity.fromDomain(propertyWithUrls))
+            cacheProperty(propertyWithUrls.id, propertyWithUrls)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -323,6 +355,7 @@ class FirebasePropertyRepository @Inject constructor(
     override suspend fun updatePropertyStatus(id: String, status: PropertyStatus): Result<Unit> {
         return try {
             firestore.collection("properties").document(id).update("status", status.name).await()
+            refreshCachedProperty(id)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -334,10 +367,12 @@ class FirebasePropertyRepository @Inject constructor(
             .whereEqualTo("ownerId", ownerId)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
+                    _isOffline.value = true
                     trySend(emptyList())
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
+                    recordNetworkSync(snapshot.metadata.isFromCache)
                     val properties = snapshot.toObjects(PropertyDto::class.java).mapNotNull { dto ->
                         try { dto.toDomain() } catch (e: Exception) { null }
                     }.sortedByDescending { it.createdAt }
@@ -350,6 +385,7 @@ class FirebasePropertyRepository @Inject constructor(
     override suspend fun deleteProperty(id: String): Result<Unit> {
         return try {
             firestore.collection("properties").document(id).delete().await()
+            withContext(ioDispatcher) { propertyDao.deleteById(id) }
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -370,10 +406,80 @@ class FirebasePropertyRepository @Inject constructor(
                 "category" to property.category.name
             )
             firestore.collection("properties").document(property.id).update(updates).await()
-            propertyDao.insertProperty(PropertyEntity.fromDomain(property))
+            cacheProperty(property.id, property)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
+
+    /** Public listings are the only data allowed in the offline cache. */
+    private fun Property.isPubliclyVisible(): Boolean =
+        status == PropertyStatus.APPROVED ||
+            status == PropertyStatus.AVAILABLE ||
+            status == PropertyStatus.RESERVED ||
+            status == PropertyStatus.RENTED
+
+    private fun PropertyEntity.toPublicDomainOrNull(): Property? =
+        toDomain().takeIf { it.isPubliclyVisible() }
+
+    private fun recordNetworkSync(fromCache: Boolean) {
+        if (!fromCache) {
+            _lastSynced.value = System.currentTimeMillis()
+            _isOffline.value = false
+        }
+    }
+
+    private suspend fun persistPublicSnapshot(properties: List<Property>) {
+        cacheMutex.withLock {
+            val now = System.currentTimeMillis()
+            val entities = properties
+                .filter { it.isPubliclyVisible() }
+                .map { PropertyEntity.fromDomain(it, now) }
+            withContext(ioDispatcher) {
+                propertyDao.replacePublicSnapshot(
+                    properties = entities,
+                    cutoff = now - CACHE_TTL_MS,
+                    maxEntries = MAX_CACHED_PROPERTIES
+                )
+            }
+        }
+    }
+
+    /** Writes Firestore-sourced data to Room; pending/rejected listings never enter the cache. */
+    private suspend fun cacheProperty(id: String, property: Property?) {
+        cacheMutex.withLock {
+            withContext(ioDispatcher) {
+                val now = System.currentTimeMillis()
+                if (property != null && property.isPubliclyVisible()) {
+                    propertyDao.upsert(PropertyEntity.fromDomain(property, now))
+                    propertyDao.evict(now - CACHE_TTL_MS, MAX_CACHED_PROPERTIES)
+                } else {
+                    propertyDao.deleteById(id)
+                }
+            }
+        }
+    }
+
+    /** Re-reads a property after an owner/admin mutation so the cache mirrors Firestore. */
+    private suspend fun refreshCachedProperty(id: String) {
+        val property = try {
+            val snapshot = firestore.collection("properties").document(id).get().await()
+            if (snapshot.exists()) {
+                snapshot.toObject(PropertyDto::class.java)?.toDomain()
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("FirebasePropertyRepo", "Cache refresh failed for $id", e)
+            return
+        }
+        cacheProperty(id, property)
+    }
+
+    private companion object {
+        const val CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
+        const val MAX_CACHED_PROPERTIES = 200
+    }
 }
+

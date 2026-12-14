@@ -6,8 +6,9 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [PropertyEntity::class, FavoriteEntity::class],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun propertyDao(): PropertyDao
+    abstract fun favoriteDao(): FavoriteDao
 }

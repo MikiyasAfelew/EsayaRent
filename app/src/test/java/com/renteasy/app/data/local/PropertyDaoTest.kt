@@ -1,63 +1,127 @@
 package com.renteasy.app.data.local
 
+import android.app.Application
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
 import com.renteasy.app.domain.model.Property
 import com.renteasy.app.domain.model.PropertyCategory
-import com.renteasy.app.domain.model.PropertyStatus
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
 class PropertyDaoTest {
 
+    private lateinit var database: AppDatabase
+    private lateinit var dao: PropertyDao
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        dao = database.propertyDao()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
     @Test
-    fun propertyEntity_domainMapping_preservesFields() {
-        val domainProp = Property(
-            id = "test-101",
-            title = "Modern Apartment Bole",
-            location = "Bole Road, Addis Ababa",
-            district = "Bole",
-            pricePerMonth = 35000,
-            currency = "ETB",
-            isVerified = true,
-            status = PropertyStatus.APPROVED,
-            images = listOf("https://example.com/img1.jpg", "https://example.com/img2.jpg"),
-            category = PropertyCategory.APARTMENT,
-            bedrooms = 3,
-            bathrooms = 2,
-            areaM2 = 180,
-            rooms = 4,
-            floorNumber = 3,
-            hasParkingSpace = true,
-            description = "Spacious modern apartment located in Bole.",
-            ownerId = "owner-99",
-            ownerName = "Mulugeta Tesfaye",
-            ownerRating = 4.9f,
-            createdAt = 1718000000000L
+    fun `upsert and observe returns newest first`() = runBlocking {
+        dao.upsertAll(listOf(entity("old", createdAt = 100), entity("new", createdAt = 200)))
+
+        val properties = dao.observeAll().first()
+
+        assertEquals(listOf("new", "old"), properties.map { it.id })
+        assertEquals(2, dao.count())
+    }
+
+    @Test
+    fun `observe by id and missing deletes`() = runBlocking {
+        dao.upsertAll(listOf(entity("keep"), entity("drop")))
+
+        dao.deleteMissing(listOf("keep"))
+
+        assertEquals(1, dao.count())
+        assertEquals("keep", dao.observeById("keep").first()?.id)
+        assertNull(dao.observeById("drop").first())
+    }
+
+    @Test
+    fun `replace snapshot removes rows that disappeared`() = runBlocking {
+        dao.upsertAll(listOf(entity("1", createdAt = 1), entity("2", createdAt = 2)))
+
+        dao.replacePublicSnapshot(
+            properties = listOf(entity("2", createdAt = 2), entity("3", createdAt = 3)),
+            cutoff = 0L,
+            maxEntries = 200
         )
 
-        val entity = PropertyEntity.fromDomain(domainProp)
-        assertEquals("test-101", entity.id)
-        assertEquals("Modern Apartment Bole", entity.title)
-        assertEquals("Bole", entity.district)
-        assertEquals(35000, entity.pricePerMonth)
-        assertEquals("APPROVED", entity.status)
-        assertEquals("APARTMENT", entity.category)
-
-        val mappedBack = entity.toDomain()
-        assertEquals(domainProp.id, mappedBack.id)
-        assertEquals(domainProp.title, mappedBack.title)
-        assertEquals(domainProp.district, mappedBack.district)
-        assertEquals(domainProp.pricePerMonth, mappedBack.pricePerMonth)
-        assertEquals(domainProp.status, mappedBack.status)
-        assertEquals(domainProp.category, mappedBack.category)
-        assertEquals(domainProp.images, mappedBack.images)
+        assertEquals(listOf("3", "2"), dao.observeAll().first().map { it.id })
     }
 
     @Test
-    fun favoriteEntity_creation_correctPrimaryKey() {
-        val favorite = FavoriteEntity(propertyId = "prop-1", userId = "user-abc")
-        assertEquals("prop-1", favorite.propertyId)
-        assertEquals("user-abc", favorite.userId)
-        assertNotNull(favorite.createdAt)
+    fun `eviction drops expired rows`() = runBlocking {
+        dao.upsert(
+            entity("expired", createdAt = 1, cachedAt = 100)
+        )
+        dao.upsert(
+            entity("fresh", createdAt = 2, cachedAt = 5_000)
+        )
+
+        dao.evict(cutoff = 1_000, maxEntries = 200)
+
+        assertEquals(listOf("fresh"), dao.observeAll().first().map { it.id })
     }
+
+    @Test
+    fun `eviction keeps only the newest 200 listings`() = runBlocking {
+        dao.upsertAll((1..205).map { entity("p$it", createdAt = it.toLong()) })
+
+        dao.evict(cutoff = 0L, maxEntries = 200)
+
+        assertEquals(200, dao.count())
+        assertNull(dao.getById("p1"))
+        assertEquals("p205", dao.observeAll().first().first().id)
+    }
+
+    @Test
+    fun `clear empties the cache`() = runBlocking {
+        dao.upsertAll(listOf(entity("1"), entity("2")))
+
+        dao.clear()
+
+        assertEquals(0, dao.count())
+        assertEquals(emptyList<String>(), dao.observeAll().first().map { it.id })
+    }
+
+    private fun entity(
+        id: String,
+        createdAt: Long = System.currentTimeMillis(),
+        cachedAt: Long = System.currentTimeMillis()
+    ) = PropertyEntity.fromDomain(
+        Property(
+            id = id,
+            title = "Title $id",
+            location = "Addis Ababa",
+            district = "Bole",
+            pricePerMonth = 10_000,
+            images = emptyList(),
+            category = PropertyCategory.HOUSE,
+            createdAt = createdAt
+        ),
+        cachedAt = cachedAt
+    )
 }

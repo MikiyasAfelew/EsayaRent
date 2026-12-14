@@ -26,7 +26,10 @@ data class PropertyDto(
     val ownerRating: Float = 0f,
     val ownerAvatarUrl: String? = null,
     val occupancyRate: Int = 0,
-    val createdAt: Long = 0
+    val createdAt: Long = 0,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationPrecision: String? = null
 ) {
     fun toDomain(): Property = Property(
         id = id,
@@ -79,7 +82,10 @@ data class PropertyDto(
         ownerRating = ownerRating,
         ownerAvatarUrl = ownerAvatarUrl,
         occupancyRate = occupancyRate,
-        createdAt = createdAt
+        createdAt = createdAt,
+        latitude = latitude,
+        longitude = longitude,
+        locationPrecision = locationPrecision
     )
 
     companion object {
@@ -107,7 +113,10 @@ data class PropertyDto(
             ownerRating = p.ownerRating,
             ownerAvatarUrl = p.ownerAvatarUrl,
             occupancyRate = p.occupancyRate,
-            createdAt = p.createdAt
+            createdAt = p.createdAt,
+            latitude = p.latitude,
+            longitude = p.longitude,
+            locationPrecision = p.locationPrecision
         )
     }
 }

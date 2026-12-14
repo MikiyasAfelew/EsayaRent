@@ -2,6 +2,7 @@ package com.renteasy.app.ui.screens.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.renteasy.app.data.network.NetworkMonitor
 import com.renteasy.app.domain.model.Property
 import com.renteasy.app.domain.model.PropertyCategory
 import com.renteasy.app.domain.repository.PropertyRepository
@@ -11,7 +12,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    private val repository: PropertyRepository
+    private val repository: PropertyRepository,
+    networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val _selectedCategory = MutableStateFlow<PropertyCategory?>(null)
@@ -22,6 +24,13 @@ class HomeViewModel @Inject constructor(
 
     private val _isLoading = MutableStateFlow(true)
     val isLoading = _isLoading.asStateFlow()
+
+    val isOffline: StateFlow<Boolean> =
+        combine(repository.isOffline, networkMonitor.isOnline) { repoOffline, online ->
+            repoOffline || !online
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val lastSynced: StateFlow<Long?> = repository.lastSynced
 
     val properties: StateFlow<List<Property>> = repository.getProperties()
         .onEach { _isLoading.value = false }

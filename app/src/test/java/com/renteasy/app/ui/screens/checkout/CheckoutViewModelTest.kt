@@ -6,6 +6,7 @@ import com.renteasy.app.domain.model.PaymentStatus
 import com.renteasy.app.domain.model.Property
 import com.renteasy.app.domain.model.PropertyCategory
 import com.renteasy.app.domain.model.User
+import com.renteasy.app.data.network.NetworkMonitor
 import com.renteasy.app.domain.model.UserVerificationLevel
 import com.renteasy.app.domain.repository.AuthRepository
 import com.renteasy.app.domain.repository.BookingRepository
@@ -38,12 +39,24 @@ class CheckoutViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(demoEnabled: Boolean) = CheckoutViewModel(
+    private fun viewModel(demoEnabled: Boolean, online: Boolean = true) = CheckoutViewModel(
         propertyRepository = FakePropertyRepository(),
         bookingRepository = bookings,
         authRepository = FakeAuthRepository(),
+        networkMonitor = FakeNetworkMonitor(online),
         paymentDemoEnabled = demoEnabled
     ).also { it.loadProperty(PROPERTY.id) }
+
+    @Test
+    fun `payment is blocked offline and writes nothing`() {
+        val vm = viewModel(demoEnabled = true, online = false)
+
+        vm.initiateChapaPayment()
+
+        assertFalse(vm.uiState.value.showChapaGateway)
+        assertEquals(OFFLINE_PAYMENT_MESSAGE, vm.uiState.value.error)
+        assertNoBookingWrites()
+    }
 
     @Test
     fun `demo flow completed successfully writes nothing and is not a payment`() {
@@ -115,7 +128,13 @@ class CheckoutViewModelTest {
         override fun getBookingById(id: String): Flow<Booking?> = flowOf(null)
     }
 
+    private class FakeNetworkMonitor(online: Boolean = true) : NetworkMonitor {
+        override val isOnline: StateFlow<Boolean> = MutableStateFlow(online)
+    }
+
     private class FakePropertyRepository : PropertyRepository {
+        override val isOffline: StateFlow<Boolean> = MutableStateFlow(false)
+        override val lastSynced: StateFlow<Long?> = MutableStateFlow(null)
         override fun getPropertyById(id: String): Flow<Property?> = flowOf(PROPERTY)
         override fun getProperties(): Flow<List<Property>> = flowOf(listOf(PROPERTY))
         override fun getPropertiesByStatus(status: com.renteasy.app.domain.model.PropertyStatus): Flow<List<Property>> = flowOf(emptyList())

@@ -1,51 +1,78 @@
 package com.renteasy.app.data.local
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PropertyDao {
 
     @Query("SELECT * FROM properties ORDER BY createdAt DESC")
-    fun observeAllProperties(): Flow<List<PropertyEntity>>
+    fun observeAll(): Flow<List<PropertyEntity>>
 
     @Query("SELECT * FROM properties WHERE id = :id")
-    fun observePropertyById(id: String): Flow<PropertyEntity?>
+    fun observeById(id: String): Flow<PropertyEntity?>
 
     @Query("SELECT * FROM properties WHERE id = :id")
-    suspend fun getPropertyById(id: String): PropertyEntity?
+    suspend fun getById(id: String): PropertyEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertProperties(properties: List<PropertyEntity>)
+    @Upsert
+    suspend fun upsert(property: PropertyEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertProperty(property: PropertyEntity)
+    @Upsert
+    suspend fun upsertAll(properties: List<PropertyEntity>)
 
     @Query("DELETE FROM properties WHERE id NOT IN (:ids)")
-    suspend fun deleteMissingProperties(ids: List<String>)
+    suspend fun deleteMissing(ids: List<String>)
+
+    @Query("DELETE FROM properties WHERE id = :id")
+    suspend fun deleteById(id: String)
 
     @Query("DELETE FROM properties")
-    suspend fun clearProperties()
+    suspend fun clear()
 
     @Query("SELECT COUNT(*) FROM properties")
-    suspend fun getPropertyCount(): Int
+    suspend fun count(): Int
 
-    // User-scoped Favorites queries
-    @Query("SELECT propertyId FROM favorites WHERE userId = :userId ORDER BY createdAt DESC")
-    fun observeFavoriteIds(userId: String): Flow<List<String>>
+    @Query("SELECT MAX(cachedAt) FROM properties")
+    suspend fun lastCachedAt(): Long?
 
-    @Query("SELECT propertyId FROM favorites WHERE userId = :userId")
-    suspend fun getFavoriteIds(userId: String): List<String>
+    @Query("DELETE FROM properties WHERE cachedAt < :cutoff")
+    suspend fun deleteOlderThan(cutoff: Long)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertFavorite(favorite: FavoriteEntity)
+    /** Keeps only the [maxEntries] newest listings (by listing date). */
+    @Query(
+        "DELETE FROM properties WHERE id NOT IN " +
+            "(SELECT id FROM properties ORDER BY createdAt DESC LIMIT :maxEntries)"
+    )
+    suspend fun trimTo(maxEntries: Int)
 
-    @Query("DELETE FROM favorites WHERE propertyId = :propertyId AND userId = :userId")
-    suspend fun deleteFavorite(propertyId: String, userId: String)
+    /** Drops expired rows and keeps the cache bounded. */
+    @Transaction
+    suspend fun evict(cutoff: Long, maxEntries: Int) {
+        deleteOlderThan(cutoff)
+        trimTo(maxEntries)
+    }
 
-    @Query("SELECT EXISTS(SELECT 1 FROM favorites WHERE propertyId = :propertyId AND userId = :userId)")
-    suspend fun isFavorite(propertyId: String, userId: String): Boolean
+    /**
+     * Replaces the public snapshot atomically: insert/update current listings, drop listings
+     * that disappeared, then evict expired and surplus rows.
+     */
+    @Transaction
+    suspend fun replacePublicSnapshot(
+        properties: List<PropertyEntity>,
+        cutoff: Long,
+        maxEntries: Int
+    ) {
+        if (properties.isEmpty()) {
+            clear()
+            return
+        }
+        upsertAll(properties)
+        deleteMissing(properties.map { it.id })
+        deleteOlderThan(cutoff)
+        trimTo(maxEntries)
+    }
 }
