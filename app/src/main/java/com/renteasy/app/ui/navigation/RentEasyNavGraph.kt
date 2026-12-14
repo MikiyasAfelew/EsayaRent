@@ -274,7 +274,11 @@ fun RentEasyNavGraph(
 
         composable(
             route = Screen.PropertyDetail.route,
-            arguments = listOf(navArgument("propertyId") { type = NavType.StringType })
+            arguments = listOf(navArgument("propertyId") { type = NavType.StringType }),
+            deepLinks = listOf(
+                androidx.navigation.navDeepLink { uriPattern = "https://renteasy.app/p/{propertyId}" },
+                androidx.navigation.navDeepLink { uriPattern = "renteasy://property/{propertyId}" }
+            )
         ) { backStackEntry ->
             val propertyId = backStackEntry.arguments?.getString("propertyId") ?: ""
             PropertyDetailScreen(
