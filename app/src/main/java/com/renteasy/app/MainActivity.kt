@@ -1,5 +1,6 @@
 package com.renteasy.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.renteasy.app.domain.repository.AuthRepository
@@ -34,6 +36,15 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var authRepository: AuthRepository
 
+    private var navController: NavHostController? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // singleTop: deliver payment-return deep links to the existing Navigation graph.
+        navController?.takeIf { it.currentDestination != null }?.handleDeepLink(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val isSystemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -45,6 +56,7 @@ class MainActivity : ComponentActivity() {
             val isDarkTheme by ThemeController.isDarkMode.collectAsState()
             RentEasyTheme(darkTheme = isDarkTheme) {
                 val navController = rememberNavController()
+                this@MainActivity.navController = navController
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = backStackEntry?.destination?.route
                 
@@ -58,6 +70,7 @@ class MainActivity : ComponentActivity() {
                     "splash",
                     "property_detail/{propertyId}",
                     "checkout/{propertyId}",
+                    "payment_return?tx_ref={tx_ref}",
                     "identity_verification",
                     "verification_status",
                     "edit_profile",

@@ -8,7 +8,24 @@ enum class BookingStatus {
 }
 
 enum class PaymentStatus {
-    UNPAID, INITIATED, SUCCESS, FAILED
+    UNPAID, INITIATED, PENDING, SUCCESS, FAILED, CANCELLED, TIMED_OUT;
+
+    companion object {
+        /**
+         * Unknown or malformed server statuses map to [PENDING], never [SUCCESS].
+         * Only the Worker can report a payment as paid.
+         */
+        fun fromServer(raw: String?): PaymentStatus = when (raw?.trim()?.uppercase()) {
+            "UNPAID" -> UNPAID
+            "INITIATED" -> INITIATED
+            "PENDING", "PROCESSING" -> PENDING
+            "SUCCESS", "PAID", "COMPLETED", "VERIFIED" -> SUCCESS
+            "FAILED", "ERROR" -> FAILED
+            "CANCELLED", "CANCELED", "ABORTED" -> CANCELLED
+            "TIMED_OUT", "TIMEOUT", "EXPIRED" -> TIMED_OUT
+            else -> PENDING
+        }
+    }
 }
 
 data class Booking(

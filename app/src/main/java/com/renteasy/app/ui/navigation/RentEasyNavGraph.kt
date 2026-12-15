@@ -373,7 +373,40 @@ fun RentEasyNavGraph(
             val propertyId = backStackEntry.arguments?.getString("propertyId") ?: ""
             CheckoutScreen(
                 propertyId = propertyId,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onViewBookings = {
+                    navController.navigate(Screen.Bookings.route) {
+                        launchSingleTop = true
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = Screen.PaymentReturn.route,
+            arguments = listOf(
+                navArgument("tx_ref") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            ),
+            deepLinks = listOf(
+                androidx.navigation.navDeepLink {
+                    uriPattern = "renteasy://payment/return?tx_ref={tx_ref}"
+                }
+            )
+        ) { backStackEntry ->
+            val txRef = backStackEntry.arguments?.getString("tx_ref")
+            CheckoutScreen(
+                propertyId = null,
+                resumeTxRef = txRef,
+                onBack = { navController.popBackStack() },
+                onViewBookings = {
+                    navController.navigate(Screen.Bookings.route) {
+                        launchSingleTop = true
+                    }
+                }
             )
         }
 

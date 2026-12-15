@@ -10,12 +10,18 @@ import com.renteasy.app.data.repository.FirebasePropertyRepository
 import com.renteasy.app.data.repository.FirebaseBookingRepository
 import com.renteasy.app.data.repository.FirebaseOwnerContactRepository
 import com.renteasy.app.data.network.ConnectivityNetworkMonitor
+import com.renteasy.app.data.network.FirebaseIdTokenProvider
+import com.renteasy.app.data.network.IdTokenProvider
 import com.renteasy.app.data.network.NetworkMonitor
+import com.renteasy.app.data.repository.WorkerPaymentRepository
 import com.renteasy.app.data.session.FirebaseSessionProvider
+import com.renteasy.app.data.session.PendingPaymentStore
 import com.renteasy.app.data.session.SessionProvider
+import com.renteasy.app.data.session.SharedPrefsPendingPaymentStore
 import com.renteasy.app.domain.repository.BookingRepository
 import com.renteasy.app.domain.repository.AuthRepository
 import com.renteasy.app.domain.repository.OwnerContactRepository
+import com.renteasy.app.domain.repository.PaymentRepository
 import com.renteasy.app.domain.repository.PropertyRepository
 import dagger.Binds
 import dagger.Module
@@ -65,6 +71,24 @@ abstract class RepositoryModule {
     abstract fun bindNetworkMonitor(
         connectivityNetworkMonitor: ConnectivityNetworkMonitor
     ): NetworkMonitor
+
+    @Binds
+    @Singleton
+    abstract fun bindPaymentRepository(
+        workerPaymentRepository: WorkerPaymentRepository
+    ): PaymentRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPendingPaymentStore(
+        sharedPrefsPendingPaymentStore: SharedPrefsPendingPaymentStore
+    ): PendingPaymentStore
+
+    @Binds
+    @Singleton
+    abstract fun bindIdTokenProvider(
+        firebaseIdTokenProvider: FirebaseIdTokenProvider
+    ): IdTokenProvider
 }
 
 @Module

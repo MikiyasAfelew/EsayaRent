@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.renteasy.app.domain.model.Booking
 import com.renteasy.app.domain.model.BookingStatus
-import com.renteasy.app.domain.model.PaymentStatus
 import com.renteasy.app.domain.repository.AuthRepository
 import com.renteasy.app.domain.repository.BookingRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -32,8 +31,7 @@ class MyBookingsViewModel @Inject constructor(
         viewModelScope.launch {
             bookingRepository.updateBookingStatus(
                 id = bookingId,
-                status = BookingStatus.CANCELLED,
-                paymentStatus = PaymentStatus.FAILED
+                status = BookingStatus.CANCELLED
             )
         }
     }
