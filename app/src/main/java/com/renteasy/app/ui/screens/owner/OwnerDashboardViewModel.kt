@@ -9,7 +9,6 @@ import com.renteasy.app.domain.repository.PropertyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import com.renteasy.app.domain.model.Booking
 import com.renteasy.app.domain.model.BookingStatus
-import com.renteasy.app.domain.model.PaymentStatus
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -85,12 +84,12 @@ class OwnerDashboardViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
+    /** Owner acceptance changes booking status only; payment confirmation belongs to the Worker. */
     fun acceptBooking(bookingId: String) {
         viewModelScope.launch {
             bookingRepository.updateBookingStatus(
                 id = bookingId,
-                status = BookingStatus.CONFIRMED,
-                paymentStatus = PaymentStatus.SUCCESS
+                status = BookingStatus.CONFIRMED
             )
         }
     }
@@ -99,8 +98,7 @@ class OwnerDashboardViewModel @Inject constructor(
         viewModelScope.launch {
             bookingRepository.updateBookingStatus(
                 id = bookingId,
-                status = BookingStatus.CANCELLED,
-                paymentStatus = PaymentStatus.FAILED
+                status = BookingStatus.CANCELLED
             )
         }
     }

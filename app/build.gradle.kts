@@ -6,6 +6,11 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val paymentApiBaseUrl: String = (project.findProperty("renteasy.paymentApiBaseUrl") as String?)
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: "https://payments.renteasy.app/"
+
 android {
     namespace = "com.renteasy.app"
     compileSdk = 34
@@ -16,6 +21,8 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "PAYMENT_API_BASE_URL", "\"$paymentApiBaseUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -109,6 +116,9 @@ dependencies {
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
 
+    // Chrome Custom Tabs for Worker-hosted checkout
+    implementation("androidx.browser:browser:1.4.0")
+
     // Room
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
@@ -130,6 +140,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.11.1")
     testImplementation("androidx.test:core:1.5.0")
     testImplementation("androidx.room:room-testing:2.6.1")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 
     // Android instrumentation testing
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
