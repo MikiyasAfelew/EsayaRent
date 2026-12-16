@@ -1,4 +1,4 @@
-cpackage com.renteasy.app.ui.screens.map
+package com.renteasy.app.ui.screens.map
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
