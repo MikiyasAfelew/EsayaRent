@@ -32,6 +32,7 @@ import com.renteasy.app.domain.model.Amenity
 import com.renteasy.app.domain.model.AmenityIcon
 import com.renteasy.app.domain.model.Property
 import com.renteasy.app.domain.model.PropertyStatus
+import com.renteasy.app.domain.repository.RatingSummary
 import com.renteasy.app.ui.components.IntentUtils
 import com.renteasy.app.ui.components.OwnerContactViewModel
 import com.renteasy.app.ui.screens.home.VerifiedBadge
@@ -57,6 +58,8 @@ fun PropertyDetailScreen(
 
     val context = LocalContext.current
     val property by viewModel.property.collectAsState()
+    val reviews by viewModel.reviews.collectAsState()
+    val fetchedRatingSummary by viewModel.ratingSummary.collectAsState()
     val currentUser by authViewModel.currentUser.collectAsState(initial = null)
     val isGuest = currentUser == null
     var showSignInPrompt by remember { mutableStateOf(false) }
@@ -80,6 +83,15 @@ fun PropertyDetailScreen(
             }
         } else {
             val p = property!!
+            val reviewSummary = if (p.reviewCount > 0 || p.averageRating > 0f) {
+                RatingSummary(
+                    averageRating = p.averageRating,
+                    reviewCount = p.reviewCount
+                )
+            } else {
+                fetchedRatingSummary?.takeIf { it.hasReviews }
+                    ?: RatingSummary.fromReviews(reviews)
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 100.dp)
@@ -284,7 +296,26 @@ fun PropertyDetailScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Star, null, tint = Color(0xFFFACC15), modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(3.dp))
-                                Text("${p.ownerRating}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (reviewSummary.hasReviews) {
+                                    Text(
+                                        formatReviewRating(reviewSummary.averageRating),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "(${reviewSummary.reviewCount} " +
+                                            if (reviewSummary.reviewCount == 1) "review)" else "reviews)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Text(
+                                        "No reviews yet",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         val phone = ownerPhone
@@ -302,6 +333,18 @@ fun PropertyDetailScreen(
                             }
                         }
                     }
+                }
+
+                // ── Verified Reviews ──────────────────────────────────────────────
+                item {
+                    HorizontalDivider(color = DarkDivider, modifier = Modifier.padding(horizontal = 20.dp))
+                }
+                item {
+                    ReviewsSection(
+                        reviews = reviews,
+                        summary = reviewSummary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)
+                    )
                 }
             }
 
