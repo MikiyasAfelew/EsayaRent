@@ -25,7 +25,27 @@ class AddPropertyViewModel @Inject constructor(
     fun updateTitle(title: String) { _uiState.value = _uiState.value.copy(title = title) }
     fun updateDescription(description: String) { _uiState.value = _uiState.value.copy(description = description) }
     fun updateLocation(location: String) { _uiState.value = _uiState.value.copy(location = location) }
-    fun updateDistrict(district: String) { _uiState.value = _uiState.value.copy(district = district) }
+
+    /**
+     * Approximate pins follow the district while the landlord types. An exact pin placed on the
+     * map is intentionally left untouched when the district text changes.
+     */
+    fun updateDistrict(district: String) {
+        val state = _uiState.value
+        if (state.locationPrecision != LocationPrecision.APPROXIMATE) {
+            _uiState.value = state.copy(district = district)
+            return
+        }
+        val centroid = AddisAbabaGeo.districtCentroid(district)
+        _uiState.value = state.copy(
+            district = district,
+            latitude = centroid?.latitude,
+            longitude = centroid?.longitude,
+            locationPrecision = centroid?.let { LocationPrecision.APPROXIMATE },
+            locationError = null
+        )
+    }
+
     fun updatePrice(price: String) { _uiState.value = _uiState.value.copy(price = price) }
     fun updateCategory(category: PropertyCategory) { _uiState.value = _uiState.value.copy(category = category) }
     fun updateBedrooms(count: Int) { _uiState.value = _uiState.value.copy(bedrooms = count) }
@@ -33,26 +53,81 @@ class AddPropertyViewModel @Inject constructor(
     fun updateArea(area: String) { _uiState.value = _uiState.value.copy(areaM2 = area) }
     fun addImage(url: String) { _uiState.value = _uiState.value.copy(images = _uiState.value.images + url) }
 
+    /** Stores a map tap or device-located pin after validating the Addis Ababa bounds. */
+    fun updateCoordinates(
+        latitude: Double,
+        longitude: Double,
+        precision: String = LocationPrecision.EXACT
+    ) {
+        if (!AddisAbabaGeo.isWithinBounds(latitude, longitude)) {
+            _uiState.value = _uiState.value.copy(
+                locationError = AddisAbabaGeo.OUT_OF_BOUNDS_MESSAGE
+            )
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            latitude = latitude,
+            longitude = longitude,
+            locationPrecision = if (precision == LocationPrecision.EXACT) {
+                LocationPrecision.EXACT
+            } else {
+                LocationPrecision.APPROXIMATE
+            },
+            locationError = null
+        )
+    }
+
+    /** Drops the exact pin and falls back to a district centroid. Used by the picker button. */
+    fun useDistrictCentre(): Boolean {
+        val district = _uiState.value.district
+        if (district.isBlank()) {
+            _uiState.value = _uiState.value.copy(
+                locationError = "Enter a district first, then use its centre."
+            )
+            return false
+        }
+        val centroid = AddisAbabaGeo.approximateLocation(district)
+        _uiState.value = _uiState.value.copy(
+            latitude = centroid.latitude,
+            longitude = centroid.longitude,
+            locationPrecision = LocationPrecision.APPROXIMATE,
+            locationError = null
+        )
+        return true
+    }
+
+    fun reportLocationError(message: String) {
+        _uiState.value = _uiState.value.copy(locationError = message)
+    }
+
+    fun clearLocationError() {
+        if (_uiState.value.locationError != null) {
+            _uiState.value = _uiState.value.copy(locationError = null)
+        }
+    }
+
     fun submitProperty(onSuccess: () -> Unit) {
         val user = authRepository.currentUser.value ?: return
-        
+
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true)
-            
+            val state = _uiState.value
+            _uiState.value = state.copy(isLoading = true, error = null)
+
+            val location = resolveLocation(state)
             val property = Property(
                 id = UUID.randomUUID().toString(),
-                title = _uiState.value.title,
-                location = _uiState.value.location,
-                district = _uiState.value.district,
-                pricePerMonth = _uiState.value.price.toIntOrNull() ?: 0,
+                title = state.title,
+                location = state.location,
+                district = state.district,
+                pricePerMonth = state.price.toIntOrNull() ?: 0,
                 isVerified = false,
                 status = PropertyStatus.PENDING,
-                images = _uiState.value.images.ifEmpty { listOf("https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800") },
-                category = _uiState.value.category,
-                bedrooms = _uiState.value.bedrooms,
-                bathrooms = _uiState.value.bathrooms,
-                areaM2 = _uiState.value.areaM2.toIntOrNull() ?: 0,
-                description = _uiState.value.description,
+                images = state.images.ifEmpty { listOf("https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800") },
+                category = state.category,
+                bedrooms = state.bedrooms,
+                bathrooms = state.bathrooms,
+                areaM2 = state.areaM2.toIntOrNull() ?: 0,
+                description = state.description,
                 ownerId = user.id,
                 ownerName = user.fullName,
                 ownerAvatarUrl = user.avatarUrl, // persist owner's profile photo with the listing
@@ -60,16 +135,48 @@ class AddPropertyViewModel @Inject constructor(
                 ownerRating = 0f,
                 averageRating = 0f,
                 reviewCount = 0,
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                latitude = location.coordinate.latitude,
+                longitude = location.coordinate.longitude,
+                locationPrecision = location.precision
             )
 
             val result = propertyRepository.addProperty(property)
             if (result.isSuccess) {
                 onSuccess()
             } else {
-                _uiState.value = _uiState.value.copy(error = result.exceptionOrNull()?.message, isLoading = false)
+                _uiState.value = _uiState.value.copy(
+                    error = result.exceptionOrNull()?.message,
+                    isLoading = false
+                )
             }
         }
+    }
+
+    /**
+     * A landlord-confirmed pin wins. Otherwise district centroids keep old-style listings on the
+     * map; unknown districts use the city centre and are clearly marked approximate.
+     */
+    private fun resolveLocation(state: AddPropertyUiState): ResolvedLocation {
+        val latitude = state.latitude
+        val longitude = state.longitude
+        if (latitude != null &&
+            longitude != null &&
+            AddisAbabaGeo.isWithinBounds(latitude, longitude)
+        ) {
+            val exact = state.locationPrecision == LocationPrecision.EXACT
+            return ResolvedLocation(
+                coordinate = GeoCoordinate(latitude, longitude),
+                precision = if (exact) LocationPrecision.EXACT else LocationPrecision.APPROXIMATE,
+                isApproximate = !exact
+            )
+        }
+
+        return ResolvedLocation(
+            coordinate = AddisAbabaGeo.approximateLocation(state.district),
+            precision = LocationPrecision.APPROXIMATE,
+            isApproximate = true
+        )
     }
 }
 
@@ -84,6 +191,10 @@ data class AddPropertyUiState(
     val bathrooms: Int = 1,
     val areaM2: String = "",
     val images: List<String> = emptyList(),
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationPrecision: String? = null,
+    val locationError: String? = null,
     val isLoading: Boolean = false,
     val error: String? = null
 )

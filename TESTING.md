@@ -81,3 +81,9 @@ GitHub Actions automatically runs:
 The uploaded artifact is named:
 
 `EsayaRent-debug-apk`
+
+## 8. OSMDroid physical-device tests
+
+The map gesture, marker, picker permission, attribution screenshot, rotation, and
+background/foreground checklist is in [`docs/OSMDROID_MAP.md`](docs/OSMDROID_MAP.md). These checks
+require a physical device and must not be marked complete based only on unit tests.

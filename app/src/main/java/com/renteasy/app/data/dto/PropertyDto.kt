@@ -31,7 +31,7 @@ data class PropertyDto(
     val createdAt: Long = 0,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val locationPrecision: String? = null
+    val locationPrecision: String? = LocationPrecision.APPROXIMATE
 ) {
     fun toDomain(): Property = Property(
         id = id,
@@ -89,7 +89,7 @@ data class PropertyDto(
         createdAt = createdAt,
         latitude = latitude,
         longitude = longitude,
-        locationPrecision = locationPrecision
+        locationPrecision = locationPrecision ?: LocationPrecision.APPROXIMATE
     )
 
     companion object {
