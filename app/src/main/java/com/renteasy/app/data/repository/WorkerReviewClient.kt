@@ -72,8 +72,7 @@ class WorkerReviewClient @Inject constructor(
                 return envelopeFailure(envelope.error)
             }
             val data = envelope.data ?: return invalidResponse()
-            val review = data.toDomain(propertyIdFallback = property, request = request)
-                ?: return invalidResponse()
+            val review = data.toCreatedReview(request) ?: return invalidResponse()
             ReviewResult.Success(review)
         } catch (e: CancellationException) {
             throw e

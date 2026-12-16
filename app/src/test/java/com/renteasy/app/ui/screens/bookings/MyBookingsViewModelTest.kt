@@ -9,6 +9,7 @@ import com.renteasy.app.domain.repository.AuthRepository
 import com.renteasy.app.domain.repository.BookingRepository
 import com.renteasy.app.domain.repository.DUPLICATE_REVIEW_MESSAGE
 import com.renteasy.app.domain.repository.RatingSummary
+import com.renteasy.app.domain.repository.ReviewPage
 import com.renteasy.app.domain.repository.ReviewRepository
 import com.renteasy.app.domain.repository.ReviewResult
 import androidx.lifecycle.viewModelScope
@@ -168,6 +169,21 @@ class MyBookingsViewModelTest {
     }
 
     @Test
+    fun `persisted reviews disable the action after an app restart`() = runTest(dispatcher) {
+        val booking = completedBooking()
+        bookingRepository.bookings.value = listOf(booking)
+        reviewRepository.persistedReviewed = setOf(booking.id)
+
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        assertTrue(booking.id in vm.reviewedBookingIds.value)
+        vm.openReviewDialog(booking)
+        assertNull(vm.reviewDialog.value)
+        assertEquals(0, reviewRepository.calls.size)
+    }
+
+    @Test
     fun `comment input is bounded to the server limit`() = runTest(dispatcher) {
         val vm = createViewModel()
         vm.openReviewDialog(completedBooking())
@@ -240,6 +256,7 @@ class MyBookingsViewModelTest {
 
         val calls = mutableListOf<Call>()
         private val responses = ArrayDeque<ReviewResult<Review>>()
+        var persistedReviewed: Set<String> = emptySet()
 
         fun enqueue(vararg results: ReviewResult<Review>) {
             responses.addAll(results)
@@ -256,10 +273,19 @@ class MyBookingsViewModelTest {
                 ?: ReviewResult.Failure("NO_RESPONSE", "No queued review response")
         }
 
-        override fun observeReviews(propertyId: String): Flow<List<Review>> = flowOf(emptyList())
+        override fun observeReviews(propertyId: String, limit: Int): Flow<ReviewPage> =
+            flowOf(ReviewPage(emptyList(), hasMore = false))
+
+        override fun observeRatingSummary(propertyId: String): Flow<RatingSummary?> =
+            flowOf(null)
 
         override suspend fun getAverageRating(propertyId: String): ReviewResult<RatingSummary> =
             ReviewResult.Success(RatingSummary())
+
+        override suspend fun getReviewedBookingIds(
+            userId: String,
+            bookings: List<Booking>
+        ): Set<String> = persistedReviewed
     }
 
     private companion object {

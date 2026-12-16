@@ -20,13 +20,15 @@ class ReviewDtoTest {
     )
 
     @Test
-    fun `nested worker response maps the created review and falls back to request ids`() {
+    fun `nested worker response maps the created review`() {
         val response = ReviewDto(
             review = ReviewDto(
                 id = "review-1",
+                bookingId = "booking-1",
+                propertyId = "property-1",
                 userId = "user-1",
                 userName = "Abebe",
-                rating = 5,
+                rating = 4,
                 comment = "  Spotless  ",
                 createdAt = 1_718_000_000_000L,
                 verified = true
@@ -35,7 +37,7 @@ class ReviewDtoTest {
             reviewCount = 3
         )
 
-        val review = response.toDomain(propertyIdFallback = "property-1", request = request)
+        val review = response.toCreatedReview(request = request)
 
         assertNotNull(review)
         assertEquals("review-1", review!!.id)
@@ -43,24 +45,27 @@ class ReviewDtoTest {
         assertEquals("property-1", review.propertyId)
         assertEquals("user-1", review.userId)
         assertEquals("Abebe", review.userName)
-        assertEquals(5, review.rating)
+        assertEquals(4, review.rating)
         assertEquals("Spotless", review.comment)
         assertEquals(1_718_000_000_000L, review.createdAt)
         assertTrue(review.isVerified)
     }
 
     @Test
-    fun `direct response shape and blank fields fall back safely`() {
+    fun `direct response shape maps only when the created review is identifiable`() {
         val response = ReviewDto(
+            id = "review-1",
+            bookingId = "booking-1",
+            propertyId = "property-1",
             rating = 4,
             comment = null,
             createdAt = "2026-12-15T10:30:00Z"
         )
 
-        val review = response.toDomain(propertyIdFallback = "property-1", request = request)
+        val review = response.toCreatedReview(request = request)
 
         assertNotNull(review)
-        assertEquals("booking-1-property-1", review!!.id)
+        assertEquals("review-1", review!!.id)
         assertEquals("booking-1", review.bookingId)
         assertEquals("property-1", review.propertyId)
         assertEquals("Verified Renter", review.userName)
@@ -70,10 +75,60 @@ class ReviewDtoTest {
     }
 
     @Test
-    fun `out of range response rating is rejected`() {
-        val response = ReviewDto(rating = 6)
+    fun `aggregate only and empty responses never fabricate a created review`() {
+        val aggregateOnly = ReviewDto(averageRating = 4.8, reviewCount = 3)
+        assertNull(aggregateOnly.toCreatedReview(request = request))
 
-        assertNull(response.toDomain(propertyIdFallback = "property-1", request = request))
+        val emptyData = ReviewDto()
+        assertNull(emptyData.toCreatedReview(request = request))
+
+        val nestedAggregateOnly = ReviewDto(
+            review = ReviewDto(
+                bookingId = "booking-1",
+                propertyId = "property-1",
+                rating = 4
+            )
+        )
+        assertNull(nestedAggregateOnly.toCreatedReview(request = request))
+    }
+
+    @Test
+    fun `created review must match the requested booking property and rating`() {
+        val mismatchedBooking = ReviewDto(
+            id = "review-1",
+            bookingId = "booking-2",
+            propertyId = "property-1",
+            rating = 4
+        )
+        assertNull(mismatchedBooking.toCreatedReview(request = request))
+
+        val mismatchedProperty = ReviewDto(
+            id = "review-1",
+            bookingId = "booking-1",
+            propertyId = "property-2",
+            rating = 4
+        )
+        assertNull(mismatchedProperty.toCreatedReview(request = request))
+
+        val mismatchedRating = ReviewDto(
+            id = "review-1",
+            bookingId = "booking-1",
+            propertyId = "property-1",
+            rating = 5
+        )
+        assertNull(mismatchedRating.toCreatedReview(request = request))
+    }
+
+    @Test
+    fun `out of range response rating is rejected`() {
+        val response = ReviewDto(
+            id = "review-1",
+            bookingId = "booking-1",
+            propertyId = "property-1",
+            rating = 6
+        )
+
+        assertNull(response.toCreatedReview(request = request))
     }
 
     @Test

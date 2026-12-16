@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -59,9 +61,33 @@ class MyBookingsViewModel @Inject constructor(
     private val _reviewDialog = MutableStateFlow<ReviewDialogState?>(null)
     val reviewDialog: StateFlow<ReviewDialogState?> = _reviewDialog.asStateFlow()
 
-    /** Bookings reviewed in this session, used to disable the action after a successful submit. */
+    /**
+     * Booking IDs with a persisted review, merged with successful in-session submissions so the
+     * action stays disabled after an app restart.
+     */
     private val _reviewedBookingIds = MutableStateFlow<Set<String>>(emptySet())
     val reviewedBookingIds: StateFlow<Set<String>> = _reviewedBookingIds.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            combine(currentUser, renterBookings) { user, bookings -> user to bookings }
+                .collectLatest { (user, bookings) ->
+                    if (user == null) {
+                        _reviewedBookingIds.value = emptySet()
+                        return@collectLatest
+                    }
+                    val completed = bookings.filter {
+                        it.status == BookingStatus.COMPLETED && it.userId == user.id
+                    }
+                    if (completed.isEmpty()) return@collectLatest
+
+                    val persisted = reviewRepository.getReviewedBookingIds(user.id, completed)
+                    if (persisted.isNotEmpty()) {
+                        _reviewedBookingIds.update { it + persisted }
+                    }
+                }
+        }
+    }
 
     fun cancelBooking(bookingId: String) {
         viewModelScope.launch {

@@ -116,6 +116,20 @@ class WorkerReviewClientTest {
     }
 
     @Test
+    fun `aggregate only success response is invalid and never fabricates a review`() = runTest {
+        respond(
+            200,
+            """{"ok":true,"data":{"averageRating":4.8,"reviewCount":3}}"""
+        )
+
+        val result = client.submitReview("property-1", "booking-1", 5, "Great")
+
+        val failure = result as ReviewResult.Failure
+        assertEquals("INVALID_RESPONSE", failure.code)
+        assertTrue(failure.retryable)
+    }
+
+    @Test
     fun `duplicate envelope code maps to a clear final failure`() = runTest {
         respond(
             200,

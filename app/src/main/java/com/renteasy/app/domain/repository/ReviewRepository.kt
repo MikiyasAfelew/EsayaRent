@@ -1,12 +1,18 @@
 package com.renteasy.app.domain.repository
 
+import com.renteasy.app.domain.model.Booking
 import com.renteasy.app.domain.model.Review
 import kotlinx.coroutines.flow.Flow
 
 const val DUPLICATE_REVIEW_MESSAGE = "You've already submitted a review for this stay."
 
-/**
- * Result of a review call. [Failure.retryable] is true only for transient conditions
+/** Number of reviews fetched per page on the property detail screen. */
+const val REVIEW_PAGE_SIZE = 10
+
+/** Hard cap for the expanded review window; older pages stay behind "load more". */
+const val REVIEW_MAX_PAGE_SIZE = 100
+
+/** Result of a review call. [Failure.retryable] is true only for transient conditions
  * (network loss, timeout, 5xx). Duplicate and eligibility failures are final.
  */
 sealed class ReviewResult<out T> {
@@ -18,6 +24,12 @@ sealed class ReviewResult<out T> {
         val httpStatus: Int? = null
     ) : ReviewResult<Nothing>()
 }
+
+/** One bounded page of the newest reviews. [hasMore] means older entries remain. */
+data class ReviewPage(
+    val reviews: List<Review>,
+    val hasMore: Boolean = false
+)
 
 /** Server-maintained aggregate stored on the property document. */
 data class RatingSummary(
@@ -59,7 +71,29 @@ interface ReviewRepository {
         comment: String
     ): ReviewResult<Review>
 
-    fun observeReviews(propertyId: String): Flow<List<Review>>
+    /**
+     * Live, ordered and bounded review window. Listener failures close the flow with the
+     * underlying error so callers can surface a retry state instead of an empty list.
+     */
+    fun observeReviews(
+        propertyId: String,
+        limit: Int = REVIEW_PAGE_SIZE
+    ): Flow<ReviewPage>
+
+    /**
+     * Live server-authoritative aggregate from the property document. Cache-only snapshots are
+     * skipped, so a null value means "no fresh server value yet".
+     */
+    fun observeRatingSummary(propertyId: String): Flow<RatingSummary?>
 
     suspend fun getAverageRating(propertyId: String): ReviewResult<RatingSummary>
+
+    /**
+     * Authoritative reviewed-booking IDs for the signed-in renter, loaded from the public review
+     * documents. Used to keep review actions disabled across app restarts.
+     */
+    suspend fun getReviewedBookingIds(
+        userId: String,
+        bookings: List<Booking>
+    ): Set<String>
 }

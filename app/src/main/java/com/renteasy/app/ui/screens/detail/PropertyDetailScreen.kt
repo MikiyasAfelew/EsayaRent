@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,8 +59,8 @@ fun PropertyDetailScreen(
 
     val context = LocalContext.current
     val property by viewModel.property.collectAsState()
-    val reviews by viewModel.reviews.collectAsState()
-    val fetchedRatingSummary by viewModel.ratingSummary.collectAsState()
+    val reviewsState by viewModel.reviews.collectAsState()
+    val serverRatingSummary by viewModel.ratingSummary.collectAsState()
     val currentUser by authViewModel.currentUser.collectAsState(initial = null)
     val isGuest = currentUser == null
     var showSignInPrompt by remember { mutableStateOf(false) }
@@ -83,15 +84,17 @@ fun PropertyDetailScreen(
             }
         } else {
             val p = property!!
-            val reviewSummary = if (p.reviewCount > 0 || p.averageRating > 0f) {
-                RatingSummary(
+            val loadedReviews = (reviewsState as? ReviewsUiState.Loaded)?.reviews.orEmpty()
+            val reviewSummary = resolveReviewSummary(
+                serverSummary = serverRatingSummary,
+                // Cached/display property row is only a bridge until the live server snapshot
+                // above arrives, so a stale nonzero cache can never beat fresh server data.
+                cachedSummary = RatingSummary(
                     averageRating = p.averageRating,
                     reviewCount = p.reviewCount
-                )
-            } else {
-                fetchedRatingSummary?.takeIf { it.hasReviews }
-                    ?: RatingSummary.fromReviews(reviews)
-            }
+                ),
+                loadedReviews = loadedReviews
+            )
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 100.dp)
@@ -340,12 +343,59 @@ fun PropertyDetailScreen(
                     HorizontalDivider(color = DarkDivider, modifier = Modifier.padding(horizontal = 20.dp))
                 }
                 item {
-                    ReviewsSection(
-                        reviews = reviews,
+                    ReviewsHeader(
                         summary = reviewSummary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)
+                        modifier = Modifier.padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 20.dp,
+                            bottom = 12.dp
+                        )
                     )
                 }
+
+                when (val state = reviewsState) {
+                    is ReviewsUiState.Loading -> item {
+                        ReviewsLoadingState(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                        )
+                    }
+                    is ReviewsUiState.Error -> item {
+                        ReviewsErrorState(
+                            message = state.message,
+                            onRetry = viewModel::retryReviews,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                        )
+                    }
+                    is ReviewsUiState.Loaded -> {
+                        if (state.reviews.isEmpty()) {
+                            item {
+                                ReviewsEmptyState(
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                                )
+                            }
+                        } else {
+                            items(state.reviews, key = { it.id }) { review ->
+                                ReviewCard(
+                                    review = review,
+                                    modifier = Modifier
+                                        .padding(horizontal = 20.dp)
+                                        .padding(bottom = 12.dp)
+                                )
+                            }
+                            if (state.hasMore) {
+                                item {
+                                    ReviewsLoadMore(
+                                        isLoading = state.isLoadingMore,
+                                        onClick = viewModel::loadMoreReviews,
+                                        modifier = Modifier.padding(horizontal = 20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(8.dp)) }
             }
 
             // ── Book Now CTA ──────────────────────────────────────────────────

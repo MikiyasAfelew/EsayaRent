@@ -45,15 +45,27 @@ data class ReviewDto(
     @SerializedName(value = "reviewCount", alternate = ["review_count"])
     val reviewCount: Int? = null
 ) {
-    fun toDomain(propertyIdFallback: String, request: SubmitReviewRequest): Review? {
+    /**
+     * Maps a successful Worker response only when it contains the persisted created review.
+     * Aggregate-only or incomplete payloads return null so the caller reports INVALID_RESPONSE
+     * instead of marking a booking reviewed without a stored review.
+     */
+    fun toCreatedReview(request: SubmitReviewRequest): Review? {
         val source = review ?: this
-        val mappedRating = source.rating ?: request.rating
+        val id = source.id?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val bookingId = source.bookingId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val propertyId = source.propertyId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val mappedRating = source.rating ?: return null
         if (mappedRating !in 1..5) return null
+        if (bookingId != request.bookingId ||
+            propertyId != request.propertyId ||
+            mappedRating != request.rating
+        ) {
+            return null
+        }
 
-        val bookingId = source.bookingId?.trim().orEmpty().ifEmpty { request.bookingId }
-        val propertyId = source.propertyId?.trim().orEmpty().ifEmpty { propertyIdFallback }
         return Review(
-            id = source.id?.trim()?.takeIf { it.isNotEmpty() } ?: "$bookingId-$propertyId",
+            id = id,
             bookingId = bookingId,
             propertyId = propertyId,
             userId = source.userId?.trim().orEmpty(),
