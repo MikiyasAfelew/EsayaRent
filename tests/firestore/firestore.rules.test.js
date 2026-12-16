@@ -188,6 +188,29 @@ before(async () => {
       method: "CHAPA",
       status: "SUCCESS"
     });
+
+    // A5: public review read model. Reviews/aggregates are Worker-owned.
+    await setDoc(doc(db, "properties/property-reviewed"), {
+      id: "property-reviewed",
+      ownerId: "owner-1",
+      ownerName: "Owner",
+      title: "Reviewed Villa",
+      status: "APPROVED",
+      averageRating: 4.5,
+      reviewCount: 2
+    });
+
+    await setDoc(doc(db, "properties/property-reviewed/reviews/review-alice"), {
+      id: "review-alice",
+      bookingId: "booking-alice",
+      propertyId: "property-reviewed",
+      userId: "alice",
+      userName: "Alice",
+      rating: 5,
+      comment: "Great stay",
+      createdAt: Date.now(),
+      verified: true
+    });
   });
 });
 
@@ -785,6 +808,110 @@ test("a client cannot create or update a payment record", async () => {
   await assertFails(
     updateDoc(doc(db, "payments/TX-1"), {
       status: "FAILED"
+    })
+  );
+});
+
+// A5: VERIFIED REVIEWS ARE PUBLIC READS, WORKER-ONLY WRITES
+
+test("an unauthenticated visitor can read verified reviews", async () => {
+  const db = testEnv.unauthenticatedContext().firestore();
+
+  await assertSucceeds(
+    getDoc(doc(db, "properties/property-reviewed/reviews/review-alice"))
+  );
+});
+
+test("a client cannot create a review directly", async () => {
+  const db = testEnv.authenticatedContext("alice").firestore();
+
+  await assertFails(
+    setDoc(doc(db, "properties/property-reviewed/reviews/review-client"), {
+      id: "review-client",
+      bookingId: "booking-alice",
+      propertyId: "property-reviewed",
+      userId: "alice",
+      userName: "Alice",
+      rating: 5,
+      comment: "Self-written review",
+      createdAt: Date.now(),
+      verified: true
+    })
+  );
+});
+
+test("a client cannot update or delete an existing review", async () => {
+  const db = testEnv.authenticatedContext("alice").firestore();
+
+  await assertFails(
+    updateDoc(doc(db, "properties/property-reviewed/reviews/review-alice"), {
+      rating: 1,
+      comment: "Edited"
+    })
+  );
+
+  await assertFails(
+    deleteDoc(doc(db, "properties/property-reviewed/reviews/review-alice"))
+  );
+});
+
+test("the listing owner cannot write reviews for their property", async () => {
+  const db = testEnv.authenticatedContext("owner-1").firestore();
+
+  await assertFails(
+    setDoc(doc(db, "properties/property-reviewed/reviews/review-owner"), {
+      id: "review-owner",
+      bookingId: "booking-owner",
+      propertyId: "property-reviewed",
+      userId: "owner-1",
+      rating: 5,
+      comment: "Owner review",
+      createdAt: Date.now(),
+      verified: true
+    })
+  );
+});
+
+test("an owner cannot change the server-maintained rating aggregate", async () => {
+  const db = testEnv.authenticatedContext("owner-1").firestore();
+
+  await assertFails(
+    updateDoc(doc(db, "properties/property-reviewed"), {
+      averageRating: 5.0
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(db, "properties/property-reviewed"), {
+      reviewCount: 99
+    })
+  );
+});
+
+test("a new listing cannot start with a pre-filled rating aggregate", async () => {
+  const db = testEnv.authenticatedContext("alice").firestore();
+
+  await assertFails(
+    setDoc(doc(db, "properties/property-prefilled"), {
+      id: "property-prefilled",
+      ownerId: "alice",
+      ownerName: "Alice",
+      title: "Prefilled rating",
+      status: "PENDING",
+      averageRating: 4.2,
+      reviewCount: 10
+    })
+  );
+
+  await assertSucceeds(
+    setDoc(doc(db, "properties/property-alice-new"), {
+      id: "property-alice-new",
+      ownerId: "alice",
+      ownerName: "Alice",
+      title: "Trusted new listing",
+      status: "PENDING",
+      averageRating: 0,
+      reviewCount: 0
     })
   );
 });

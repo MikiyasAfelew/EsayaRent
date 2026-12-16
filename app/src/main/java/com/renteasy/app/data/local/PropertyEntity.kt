@@ -1,6 +1,7 @@
 package com.renteasy.app.data.local
 
 import androidx.room.Entity
+import androidx.room.ColumnInfo
 import androidx.room.PrimaryKey
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -37,6 +38,10 @@ data class PropertyEntity(
     val ownerId: String,
     val ownerName: String,
     val ownerRating: Float,
+    @ColumnInfo(defaultValue = "0")
+    val averageRating: Float,
+    @ColumnInfo(defaultValue = "0")
+    val reviewCount: Int,
     val ownerAvatarUrl: String?,
     val occupancyRate: Int,
     val createdAt: Long,
@@ -76,6 +81,8 @@ data class PropertyEntity(
             ownerId = ownerId,
             ownerName = ownerName,
             ownerRating = ownerRating,
+            averageRating = averageRating,
+            reviewCount = reviewCount,
             ownerAvatarUrl = ownerAvatarUrl,
             occupancyRate = occupancyRate,
             createdAt = createdAt,
@@ -112,6 +119,8 @@ data class PropertyEntity(
             ownerId = property.ownerId,
             ownerName = property.ownerName,
             ownerRating = property.ownerRating,
+            averageRating = property.averageRating,
+            reviewCount = property.reviewCount,
             ownerAvatarUrl = property.ownerAvatarUrl,
             occupancyRate = property.occupancyRate,
             createdAt = property.createdAt,

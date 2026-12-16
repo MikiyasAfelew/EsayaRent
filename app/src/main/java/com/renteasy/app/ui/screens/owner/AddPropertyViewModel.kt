@@ -56,7 +56,10 @@ class AddPropertyViewModel @Inject constructor(
                 ownerId = user.id,
                 ownerName = user.fullName,
                 ownerAvatarUrl = user.avatarUrl, // persist owner's profile photo with the listing
-                ownerRating = user.rating,
+                // Ratings are server-maintained aggregates; a new listing starts unreviewed.
+                ownerRating = 0f,
+                averageRating = 0f,
+                reviewCount = 0,
                 createdAt = System.currentTimeMillis()
             )
 

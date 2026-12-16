@@ -3,6 +3,7 @@ package com.renteasy.app.di
 import com.google.gson.Gson
 import com.renteasy.app.BuildConfig
 import com.renteasy.app.data.api.PaymentApi
+import com.renteasy.app.data.api.ReviewApi
 import com.renteasy.app.domain.model.PaymentPollingConfig
 import dagger.Module
 import dagger.Provides
@@ -49,4 +50,8 @@ object PaymentModule {
     @Provides
     @Singleton
     fun providePaymentApi(retrofit: Retrofit): PaymentApi = retrofit.create(PaymentApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideReviewApi(retrofit: Retrofit): ReviewApi = retrofit.create(ReviewApi::class.java)
 }

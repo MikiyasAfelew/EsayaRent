@@ -14,6 +14,7 @@ import com.renteasy.app.data.network.FirebaseIdTokenProvider
 import com.renteasy.app.data.network.IdTokenProvider
 import com.renteasy.app.data.network.NetworkMonitor
 import com.renteasy.app.data.repository.WorkerPaymentRepository
+import com.renteasy.app.data.repository.WorkerReviewRepository
 import com.renteasy.app.data.session.FirebaseSessionProvider
 import com.renteasy.app.data.session.PendingPaymentStore
 import com.renteasy.app.data.session.SessionProvider
@@ -23,6 +24,7 @@ import com.renteasy.app.domain.repository.AuthRepository
 import com.renteasy.app.domain.repository.OwnerContactRepository
 import com.renteasy.app.domain.repository.PaymentRepository
 import com.renteasy.app.domain.repository.PropertyRepository
+import com.renteasy.app.domain.repository.ReviewRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -77,6 +79,12 @@ abstract class RepositoryModule {
     abstract fun bindPaymentRepository(
         workerPaymentRepository: WorkerPaymentRepository
     ): PaymentRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindReviewRepository(
+        workerReviewRepository: WorkerReviewRepository
+    ): ReviewRepository
 
     @Binds
     @Singleton

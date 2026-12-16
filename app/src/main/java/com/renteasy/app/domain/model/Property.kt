@@ -26,6 +26,10 @@ data class Property(
     val ownerId: String = "",
     val ownerName: String = "",
     val ownerRating: Float = 0f,
+    /** Server-maintained aggregate of verified reviews. */
+    val averageRating: Float = 0f,
+    /** Server-maintained number of verified reviews. */
+    val reviewCount: Int = 0,
     val ownerAvatarUrl: String? = null,
     val occupancyRate: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
