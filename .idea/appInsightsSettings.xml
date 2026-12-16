@@ -10,9 +10,9 @@
               <option name="connection">
                 <ConnectionSetting>
                   <option name="appId" value="com.renteasy.app" />
-                  <option name="mobileSdkAppId" value="1:192063970726:android:60300b90d89419eb104367" />
-                  <option name="projectId" value="easyrent-fe95e" />
-                  <option name="projectNumber" value="192063970726" />
+                  <option name="mobileSdkAppId" value="1:23562663221:android:a09f367b445b9622e3087c" />
+                  <option name="projectId" value="renteasy-app-bfd0a" />
+                  <option name="projectNumber" value="23562663221" />
                 </ConnectionSetting>
               </option>
               <option name="signal" value="SIGNAL_UNSPECIFIED" />
