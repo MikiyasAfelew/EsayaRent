@@ -7,6 +7,8 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.renteasy.app.data.FavoritesManager
 import dagger.hilt.android.HiltAndroidApp
+import org.osmdroid.config.Configuration
+import java.io.File
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -19,6 +21,26 @@ class RentEasyApp : Application(), ImageLoaderFactory {
     @Suppress("unused")
     @Inject
     lateinit var favoritesManager: FavoritesManager
+
+    override fun onCreate() {
+        super.onCreate()
+        configureOsmDroid()
+    }
+
+    /**
+     * OSMDroid needs a meaningful tile-cache location and user agent before the first map is
+     * created. Keep the cache in app storage so no legacy storage permission is required.
+     */
+    private fun configureOsmDroid() {
+        @Suppress("DEPRECATION")
+        val preferences = android.preference.PreferenceManager.getDefaultSharedPreferences(this)
+        Configuration.getInstance().apply {
+            load(this@RentEasyApp, preferences)
+            userAgentValue = packageName
+            osmdroidBasePath = File(cacheDir, "osmdroid")
+            osmdroidTileCache = File(osmdroidBasePath, "tiles")
+        }
+    }
 
     /**
      * Global Coil ImageLoader used by every AsyncImage in the app.

@@ -6,6 +6,7 @@ import androidx.room.PrimaryKey
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.renteasy.app.data.dto.AmenityDto
+import com.renteasy.app.domain.model.LocationPrecision
 import com.renteasy.app.domain.model.Property
 import com.renteasy.app.domain.model.PropertyCategory
 import com.renteasy.app.domain.model.PropertyStatus
@@ -88,7 +89,7 @@ data class PropertyEntity(
             createdAt = createdAt,
             latitude = latitude,
             longitude = longitude,
-            locationPrecision = locationPrecision
+            locationPrecision = locationPrecision ?: LocationPrecision.APPROXIMATE
         )
     }
 

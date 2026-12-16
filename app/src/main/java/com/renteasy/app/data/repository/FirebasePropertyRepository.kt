@@ -45,6 +45,9 @@ class FirebasePropertyRepository @Inject constructor(
     private val _lastSynced = MutableStateFlow<Long?>(null)
     override val lastSynced: StateFlow<Long?> = _lastSynced.asStateFlow()
 
+    private val _listenerError = MutableStateFlow<String?>(null)
+    override val listenerError: StateFlow<String?> = _listenerError.asStateFlow()
+
     private val cacheMutex = Mutex()
 
     init {
@@ -121,6 +124,7 @@ class FirebasePropertyRepository @Inject constructor(
     }
 
     override fun getProperties(): Flow<List<Property>> = callbackFlow {
+        _listenerError.value = null
         // Cache first: Room immediately emits whatever was stored by the previous successful sync.
         val cacheJob = launch {
             propertyDao.observeAll()
@@ -138,9 +142,11 @@ class FirebasePropertyRepository @Inject constructor(
                 if (error != null) {
                     android.util.Log.e("FirebasePropertyRepo", "getProperties error: ${error.message}", error)
                     _isOffline.value = true
+                    _listenerError.value = error.localizedMessage ?: error.message ?: "Unable to load properties"
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
+                    _listenerError.value = null
                     val properties = snapshot.documents.mapNotNull { document ->
                         try { document.toObject(PropertyDto::class.java)?.toDomain() } catch (e: Exception) { null }
                     }.filter { it.isPubliclyVisible() }

@@ -127,6 +127,9 @@ dependencies {
     // Coil
     implementation("io.coil-kt:coil-compose:2.6.0")
 
+    // OpenStreetMap map rendering (no API key or billing account required)
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
+
     // Firebase
     implementation(platform("com.google.firebase:firebase-bom:33.1.0"))
     implementation("com.google.firebase:firebase-auth-ktx")

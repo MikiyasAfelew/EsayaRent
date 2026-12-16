@@ -156,6 +156,30 @@ fun AddPropertyScreen(
                     label = "District (Sub-city)",
                     placeholder = "e.g. Bole, Kirkos, Yeka"
                 )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Pin on map",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                PropertyLocationPicker(
+                    latitude = uiState.latitude,
+                    longitude = uiState.longitude,
+                    district = uiState.district,
+                    precision = uiState.locationPrecision,
+                    errorMessage = uiState.locationError,
+                    onLocationSelected = viewModel::updateCoordinates,
+                    onError = viewModel::reportLocationError,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "A district-centre pin is approximate. Tap the map for an exact pin.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
             }
 
             // --- Section 4: Features ---
