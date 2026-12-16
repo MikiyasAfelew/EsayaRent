@@ -35,6 +35,8 @@ class PropertyEntityTest {
             ownerId = "owner-1",
             ownerName = "Owner",
             ownerRating = 4.5f,
+            averageRating = 4.3f,
+            reviewCount = 12,
             ownerAvatarUrl = "https://example.com/avatar.jpg",
             occupancyRate = 80,
             createdAt = 1234L,

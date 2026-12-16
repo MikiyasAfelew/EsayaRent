@@ -3,6 +3,7 @@ package com.renteasy.app.data.local
 import android.app.Application
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -11,8 +12,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Version 1 is the initial schema, so there is no migration yet. This test proves the exported
- * schema can be opened by Room and contains exactly the two cache tables A3 allows.
+ * Version 1 is the initial schema; version 2 adds the server-maintained review aggregate.
+ * These tests prove the exported schema can be opened by Room and that the cache still contains
+ * only the two tables A3 allows.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -42,5 +44,34 @@ class AppDatabaseSchemaTest {
         assertTrue(tables.none { it.startsWith("booking") || it.startsWith("payment") })
         assertTrue(tables.none { it.startsWith("verification") })
         database.close()
+    }
+
+    @Test
+    fun `migration 1 to 2 adds review aggregate columns with safe defaults`() {
+        val databaseName = "a5-schema-migration-test"
+        helper.createDatabase(databaseName, 1).close()
+
+        val migrated = helper.runMigrationsAndValidate(
+            databaseName,
+            2,
+            true,
+            AppDatabase.MIGRATION_1_2
+        )
+
+        val columns = buildMap {
+            migrated.query("PRAGMA table_info(properties)").use { cursor ->
+                val nameIndex = cursor.getColumnIndexOrThrow("name")
+                val defaultIndex = cursor.getColumnIndexOrThrow("dflt_value")
+                while (cursor.moveToNext()) {
+                    put(cursor.getString(nameIndex), cursor.getString(defaultIndex))
+                }
+            }
+        }
+
+        assertTrue("averageRating column missing: $columns", columns.containsKey("averageRating"))
+        assertTrue("reviewCount column missing: $columns", columns.containsKey("reviewCount"))
+        assertEquals("0", columns["averageRating"])
+        assertEquals("0", columns["reviewCount"])
+        migrated.close()
     }
 }
