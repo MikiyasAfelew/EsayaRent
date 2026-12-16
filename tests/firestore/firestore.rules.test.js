@@ -164,6 +164,30 @@ before(async () => {
       ownerId: "owner-1",
       lastMessage: "Hello"
     });
+
+    // Worker-only booking/payment records used by A4 rules tests.
+    await setDoc(doc(db, "bookings/booking-alice"), {
+      id: "booking-alice",
+      propertyId: "property-1",
+      userId: "alice",
+      ownerId: "owner-1",
+      status: "PENDING",
+      paymentStatus: "UNPAID",
+      totalPrice: 15000,
+      txRef: "TX-1",
+      startDate: 1718000000000,
+      endDate: 1720500000000
+    });
+
+    await setDoc(doc(db, "payments/TX-1"), {
+      txRef: "TX-1",
+      bookingId: "booking-alice",
+      userId: "alice",
+      amount: 15000,
+      currency: "ETB",
+      method: "CHAPA",
+      status: "SUCCESS"
+    });
   });
 });
 
@@ -659,6 +683,108 @@ test("chat participants can send messages as themselves, but forged senders and 
       senderId: "outsider",
       text: "Spam",
       timestamp: Date.now()
+    })
+  );
+});
+
+// A4: BOOKINGS & PAYMENTS ARE WORKER-ONLY WRITES
+
+test("a renter can read their own booking", async () => {
+  const db = testEnv.authenticatedContext("alice").firestore();
+
+  await assertSucceeds(getDoc(doc(db, "bookings/booking-alice")));
+});
+
+test("the owner participant can read the booking", async () => {
+  const db = testEnv.authenticatedContext("owner-1").firestore();
+
+  await assertSucceeds(getDoc(doc(db, "bookings/booking-alice")));
+});
+
+test("an unrelated user cannot read another user's booking", async () => {
+  const db = testEnv.authenticatedContext("bob").firestore();
+
+  await assertFails(getDoc(doc(db, "bookings/booking-alice")));
+});
+
+test("an unauthenticated user cannot read a booking", async () => {
+  const db = testEnv.unauthenticatedContext().firestore();
+
+  await assertFails(getDoc(doc(db, "bookings/booking-alice")));
+});
+
+test("a client cannot create a booking directly", async () => {
+  const db = testEnv.authenticatedContext("alice").firestore();
+
+  await assertFails(
+    setDoc(doc(db, "bookings/booking-client-created"), {
+      id: "booking-client-created",
+      propertyId: "property-1",
+      userId: "alice",
+      ownerId: "owner-1",
+      status: "CONFIRMED",
+      paymentStatus: "SUCCESS",
+      totalPrice: 15000
+    })
+  );
+});
+
+test("a client cannot change paymentStatus or status on a booking", async () => {
+  const db = testEnv.authenticatedContext("alice").firestore();
+
+  await assertFails(
+    updateDoc(doc(db, "bookings/booking-alice"), {
+      paymentStatus: "SUCCESS"
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(db, "bookings/booking-alice"), {
+      status: "CONFIRMED"
+    })
+  );
+});
+
+test("the owner cannot mark a booking paid from the client", async () => {
+  const db = testEnv.authenticatedContext("owner-1").firestore();
+
+  await assertFails(
+    updateDoc(doc(db, "bookings/booking-alice"), {
+      paymentStatus: "SUCCESS",
+      status: "CONFIRMED"
+    })
+  );
+});
+
+test("a participant can read their own payment audit record", async () => {
+  const db = testEnv.authenticatedContext("alice").firestore();
+
+  await assertSucceeds(getDoc(doc(db, "payments/TX-1")));
+});
+
+test("an unrelated user cannot read another user's payment record", async () => {
+  const db = testEnv.authenticatedContext("bob").firestore();
+
+  await assertFails(getDoc(doc(db, "payments/TX-1")));
+});
+
+test("a client cannot create or update a payment record", async () => {
+  const db = testEnv.authenticatedContext("alice").firestore();
+
+  await assertFails(
+    setDoc(doc(db, "payments/TX-CLIENT"), {
+      txRef: "TX-CLIENT",
+      bookingId: "booking-alice",
+      userId: "alice",
+      amount: 15000,
+      currency: "ETB",
+      status: "SUCCESS"
+    })
+  );
+
+  await assertFails(
+    updateDoc(doc(db, "payments/TX-1"), {
+      status: "FAILED"
     })
   );
 });

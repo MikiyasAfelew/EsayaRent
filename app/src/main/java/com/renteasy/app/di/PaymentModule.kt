@@ -1,22 +1,52 @@
 package com.renteasy.app.di
 
+import com.google.gson.Gson
 import com.renteasy.app.BuildConfig
+import com.renteasy.app.data.api.PaymentApi
+import com.renteasy.app.domain.model.PaymentPollingConfig
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import javax.inject.Qualifier
-
-/** True only in debug builds. Enables the labelled checkout demo, which never writes paid status. */
-@Qualifier
-@Retention(AnnotationRetention.BINARY)
-annotation class PaymentDemoEnabled
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import java.util.concurrent.TimeUnit
+import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
 object PaymentModule {
 
     @Provides
-    @PaymentDemoEnabled
-    fun providePaymentDemoEnabled(): Boolean = BuildConfig.DEBUG
+    @Singleton
+    fun providePaymentPollingConfig(): PaymentPollingConfig = PaymentPollingConfig()
+
+    @Provides
+    @Singleton
+    fun provideGson(): Gson = Gson()
+
+    @Provides
+    @Singleton
+    fun providePaymentHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    @Provides
+    @Singleton
+    fun providePaymentRetrofit(client: OkHttpClient): Retrofit {
+        val rawBaseUrl = BuildConfig.PAYMENT_API_BASE_URL.trim()
+        val baseUrl = if (rawBaseUrl.endsWith("/")) rawBaseUrl else "$rawBaseUrl/"
+        return Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .client(client)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    fun providePaymentApi(retrofit: Retrofit): PaymentApi = retrofit.create(PaymentApi::class.java)
 }
