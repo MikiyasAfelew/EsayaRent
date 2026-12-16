@@ -35,7 +35,8 @@ data class Property(
     val createdAt: Long = System.currentTimeMillis(),
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val locationPrecision: String? = null
+    /** Missing coordinates and legacy documents are approximate unless explicitly EXACT. */
+    val locationPrecision: String? = LocationPrecision.APPROXIMATE
 )
 
 enum class PropertyCategory(val label: String) {

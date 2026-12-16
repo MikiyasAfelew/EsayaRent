@@ -126,6 +126,9 @@ To compile and run the application locally on an emulator or physical device:
 ```
 4. Run the debug build on your connected device.
 
+The interactive OpenStreetMap integration, coordinate backfill, scaling notes, and manual map
+verification checklist are documented in [`docs/OSMDROID_MAP.md`](docs/OSMDROID_MAP.md).
+
 ---
 
 ## 🧪 Testing
