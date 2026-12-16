@@ -32,7 +32,7 @@ class AddPropertyViewModel @Inject constructor(
      */
     fun updateDistrict(district: String) {
         val state = _uiState.value
-        if (state.locationPrecision != LocationPrecision.APPROXIMATE) {
+        if (state.locationPrecision == LocationPrecision.EXACT) {
             _uiState.value = state.copy(district = district)
             return
         }
@@ -136,9 +136,9 @@ class AddPropertyViewModel @Inject constructor(
                 averageRating = 0f,
                 reviewCount = 0,
                 createdAt = System.currentTimeMillis(),
-                latitude = location.coordinate.latitude,
-                longitude = location.coordinate.longitude,
-                locationPrecision = location.precision
+                latitude = location?.coordinate?.latitude,
+                longitude = location?.coordinate?.longitude,
+                locationPrecision = location?.precision
             )
 
             val result = propertyRepository.addProperty(property)
@@ -154,10 +154,10 @@ class AddPropertyViewModel @Inject constructor(
     }
 
     /**
-     * A landlord-confirmed pin wins. Otherwise district centroids keep old-style listings on the
-     * map; unknown districts use the city centre and are clearly marked approximate.
+     * A landlord-confirmed pin wins. Otherwise known district centroids keep old-style listings on
+     * the map; unknown districts without a pin leave coordinates null rather than faking a centre.
      */
-    private fun resolveLocation(state: AddPropertyUiState): ResolvedLocation {
+    private fun resolveLocation(state: AddPropertyUiState): ResolvedLocation? {
         val latitude = state.latitude
         val longitude = state.longitude
         if (latitude != null &&
@@ -172,8 +172,9 @@ class AddPropertyViewModel @Inject constructor(
             )
         }
 
+        val centroid = AddisAbabaGeo.districtCentroid(state.district) ?: return null
         return ResolvedLocation(
-            coordinate = AddisAbabaGeo.approximateLocation(state.district),
+            coordinate = centroid,
             precision = LocationPrecision.APPROXIMATE,
             isApproximate = true
         )

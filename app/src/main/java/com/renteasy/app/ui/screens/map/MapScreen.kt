@@ -1,4 +1,4 @@
-package com.renteasy.app.ui.screens.map
+cpackage com.renteasy.app.ui.screens.map
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -179,10 +179,22 @@ fun MapScreen(
                     hasMapPins = hasMapPins,
                     query = query
                 )
-                selectedPin != null -> SelectedPropertyCard(
-                    pin = selectedPin!!,
-                    onView = { onPropertyClick(selectedPin!!.property.id) }
-                )
+                selectedPin != null -> {
+                    val coincidentPins = pins.filter { it.coordinate == selectedPin!!.coordinate }
+                    val coincidentIndex = coincidentPins.indexOfFirst { it.property.id == selectedPin!!.property.id }
+                    SelectedPropertyCard(
+                        pin = selectedPin!!,
+                        coincidentCount = coincidentPins.size,
+                        coincidentIndex = coincidentIndex.coerceAtLeast(0),
+                        onCycleNext = {
+                            if (coincidentPins.size > 1) {
+                                val next = coincidentPins[(coincidentIndex + 1) % coincidentPins.size]
+                                viewModel.selectProperty(next.property.id)
+                            }
+                        },
+                        onView = { onPropertyClick(selectedPin!!.property.id) }
+                    )
+                }
                 !isLoading -> MapHintCard()
             }
 
@@ -259,6 +271,9 @@ private fun MapSearchField(
 @Composable
 private fun SelectedPropertyCard(
     pin: MapPin,
+    coincidentCount: Int = 1,
+    coincidentIndex: Int = 0,
+    onCycleNext: () -> Unit = {},
     onView: () -> Unit
 ) {
     val property = pin.property
@@ -388,21 +403,36 @@ private fun SelectedPropertyCard(
 
             Spacer(Modifier.width(8.dp))
 
-            Button(
-                onClick = onView,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                ),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                modifier = Modifier.testTag("map_view_listing")
-            ) {
-                Text(
-                    text = "View",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+            Column(horizontalAlignment = Alignment.End) {
+                if (coincidentCount > 1) {
+                    TextButton(
+                        onClick = onCycleNext,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("map_next_coincident")
+                    ) {
+                        Text(
+                            text = "${coincidentIndex + 1}/$coincidentCount · Next",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Button(
+                    onClick = onView,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("map_view_listing")
+                ) {
+                    Text(
+                        text = "View",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
             }
         }
     }

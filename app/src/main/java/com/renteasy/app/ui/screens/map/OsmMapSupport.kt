@@ -154,21 +154,39 @@ internal fun syncPriceMarkers(
     onSelect: (String) -> Unit
 ) {
     folder.items.clear()
-    pins.forEach { pin ->
-        val selected = pin.property.id == selectedPropertyId
-        val label = if (pin.isApproximate) {
-            "~${formatMapPrice(pin.property.pricePerMonth)}"
+    pins.groupBy { it.coordinate }.forEach { (coordinate, group) ->
+        val selectedIndex = group.indexOfFirst { it.property.id == selectedPropertyId }
+        val selected = selectedIndex >= 0
+        val activePin = if (selectedIndex >= 0) group[selectedIndex] else group.first()
+        val label = if (group.size > 1) {
+            if (selected) {
+                val base = if (activePin.isApproximate) {
+                    "~${formatMapPrice(activePin.property.pricePerMonth)}"
+                } else {
+                    formatMapPrice(activePin.property.pricePerMonth)
+                }
+                "$base (${selectedIndex + 1}/${group.size})"
+            } else {
+                "${group.size} homes"
+            }
+        } else if (activePin.isApproximate) {
+            "~${formatMapPrice(activePin.property.pricePerMonth)}"
         } else {
-            formatMapPrice(pin.property.pricePerMonth)
+            formatMapPrice(activePin.property.pricePerMonth)
         }
         val marker = Marker(mapView).apply {
-            position = GeoPoint(pin.coordinate.latitude, pin.coordinate.longitude)
+            position = GeoPoint(coordinate.latitude, coordinate.longitude)
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             setInfoWindow(null)
             icon = PriceMarkerDrawable(mapView.context, label, selected, colors)
-            title = "${pin.property.title} · ${pin.property.district}"
+            title = if (group.size > 1) {
+                "${group.size} listings · ${activePin.property.district}"
+            } else {
+                "${activePin.property.title} · ${activePin.property.district}"
+            }
             setOnMarkerClickListener { clicked, map ->
-                onSelect(pin.property.id)
+                val nextIndex = if (selectedIndex >= 0) (selectedIndex + 1) % group.size else 0
+                onSelect(group[nextIndex].property.id)
                 map.controller.animateTo(clicked.position)
                 true
             }

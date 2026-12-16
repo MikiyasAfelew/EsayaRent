@@ -61,6 +61,19 @@ class MapViewModel @Inject constructor(
 
     private val refresh = MutableStateFlow(0)
 
+    init {
+        viewModelScope.launch {
+            propertyRepository.listenerError.collect { error ->
+                if (error != null) {
+                    _errorMessage.value = MAP_LOAD_ERROR
+                    _isLoading.value = false
+                } else if (_errorMessage.value == MAP_LOAD_ERROR) {
+                    _errorMessage.value = null
+                }
+            }
+        }
+    }
+
     /**
      * MVP map search filters the already-loaded public listings client-side. If the feed grows,
      * this should move to a geohash/range query served by the backend.

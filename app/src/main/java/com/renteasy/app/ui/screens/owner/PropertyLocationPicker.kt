@@ -134,6 +134,7 @@ fun PropertyLocationPicker(
                     locating = false
                     handleDeviceLocation(
                         location = location,
+                        hasFinePermission = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true,
                         onLocationSelected = currentOnLocationSelected,
                         onError = { message ->
                             localError = message
@@ -195,6 +196,7 @@ fun PropertyLocationPicker(
                                 locating = false
                                 handleDeviceLocation(
                                     location = location,
+                                    hasFinePermission = hasFineLocationPermission(context),
                                     onLocationSelected = currentOnLocationSelected,
                                     onError = { message ->
                                         localError = message
@@ -244,13 +246,18 @@ fun PropertyLocationPicker(
                         localError = "Enter a district first, then use its centre."
                         currentOnError(localError!!)
                     } else {
-                        val centroid = AddisAbabaGeo.approximateLocation(currentDistrict)
-                        localError = null
-                        currentOnLocationSelected(
-                            centroid.latitude,
-                            centroid.longitude,
-                            LocationPrecision.APPROXIMATE
-                        )
+                        val centroid = AddisAbabaGeo.districtCentroid(currentDistrict)
+                        if (centroid == null) {
+                            localError = "No saved centre for \"$currentDistrict\". Tap the map to place a pin."
+                            currentOnError(localError!!)
+                        } else {
+                            localError = null
+                            currentOnLocationSelected(
+                                centroid.latitude,
+                                centroid.longitude,
+                                LocationPrecision.APPROXIMATE
+                            )
+                        }
                     }
                 },
                 modifier = Modifier
@@ -313,8 +320,17 @@ private fun hasLocationPermission(context: Context): Boolean =
             Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
 
+private const val EXACT_LOCATION_MAX_ACCURACY_METERS = 50f
+
+private fun hasFineLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.ACCESS_FINE_LOCATION
+    ) == PackageManager.PERMISSION_GRANTED
+
 private fun handleDeviceLocation(
     location: Location,
+    hasFinePermission: Boolean,
     onLocationSelected: (Double, Double, String) -> Unit,
     onError: (String) -> Unit
 ) {
@@ -322,7 +338,11 @@ private fun handleDeviceLocation(
         onError("Your current location is outside Addis Ababa. Tap the map to set the pin.")
         return
     }
-    onLocationSelected(location.latitude, location.longitude, LocationPrecision.EXACT)
+    val isPrecise = hasFinePermission &&
+        location.hasAccuracy() &&
+        location.accuracy <= EXACT_LOCATION_MAX_ACCURACY_METERS
+    val precision = if (isPrecise) LocationPrecision.EXACT else LocationPrecision.APPROXIMATE
+    onLocationSelected(location.latitude, location.longitude, precision)
 }
 
 /**

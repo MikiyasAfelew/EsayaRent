@@ -20,15 +20,22 @@ const CENTROIDS = new Map([
   ["sarbet", { latitude: 8.995, longitude: 38.735 }],
   ["piassa", { latitude: 9.035, longitude: 38.751 }],
 ]);
-const MAX_BATCH_SIZE = 450;
+const ADDIS_ABABA_BOUNDS = {
+  minLat: 8.8,
+  maxLat: 9.2,
+  minLng: 38.6,
+  maxLng: 39.0,
+};
 
 function parseArguments(argv) {
-  const options = { apply: false, projectId: undefined };
+  const options = { apply: false, projectId: undefined, confirmProject: undefined };
   for (const argument of argv) {
     if (argument === "--apply") {
       options.apply = true;
     } else if (argument.startsWith("--project=")) {
       options.projectId = argument.slice("--project=".length).trim();
+    } else if (argument.startsWith("--confirm-project=")) {
+      options.confirmProject = argument.slice("--confirm-project=".length).trim();
     } else if (argument === "--help" || argument === "-h") {
       options.help = true;
     } else {
@@ -39,7 +46,9 @@ function parseArguments(argv) {
 }
 
 function printUsage() {
-  console.log("Usage: npm run backfill:coordinates -- [--project=PROJECT_ID] [--apply]");
+  console.log(
+    "Usage: npm run backfill:coordinates -- --project=PROJECT_ID [--apply --confirm-project=PROJECT_ID]",
+  );
   console.log("Without --apply this only reports changes; it never writes to Firestore.");
 }
 
@@ -54,13 +63,36 @@ function centroidForDistrict(district) {
   return null;
 }
 
+function isWithinAddisAbaba(latitude, longitude) {
+  return (
+    latitude >= ADDIS_ABABA_BOUNDS.minLat &&
+    latitude <= ADDIS_ABABA_BOUNDS.maxLat &&
+    longitude >= ADDIS_ABABA_BOUNDS.minLng &&
+    longitude <= ADDIS_ABABA_BOUNDS.maxLng
+  );
+}
+
 function hasValidStoredCoordinates(data) {
-  return Number.isFinite(data.latitude) && Number.isFinite(data.longitude);
+  return (
+    Number.isFinite(data.latitude) &&
+    Number.isFinite(data.longitude) &&
+    isWithinAddisAbaba(data.latitude, data.longitude)
+  );
+}
+
+function hasOutOfBoundsCoordinates(data) {
+  return (
+    Number.isFinite(data.latitude) &&
+    Number.isFinite(data.longitude) &&
+    !isWithinAddisAbaba(data.latitude, data.longitude)
+  );
 }
 
 function hasInvalidStoredCoordinates(data) {
-  return (data.latitude != null && !Number.isFinite(data.latitude)) ||
-    (data.longitude != null && !Number.isFinite(data.longitude));
+  return (
+    (data.latitude != null && !Number.isFinite(data.latitude)) ||
+    (data.longitude != null && !Number.isFinite(data.longitude))
+  );
 }
 
 async function main() {
@@ -70,12 +102,23 @@ async function main() {
     return;
   }
 
+  if (!options.projectId) {
+    throw new Error("Missing required --project=PROJECT_ID argument.");
+  }
+  if (options.apply && options.confirmProject !== options.projectId) {
+    throw new Error(
+      `--apply requires --confirm-project=${options.projectId} to confirm the target project.`,
+    );
+  }
+
+  console.log(`Target Firebase project: ${options.projectId}`);
+
   // Load Admin only for a real run so --help also works before npm install.
   const { applicationDefault, initializeApp } = await import("firebase-admin/app");
   const { getFirestore } = await import("firebase-admin/firestore");
   const app = initializeApp({
     credential: applicationDefault(),
-    ...(options.projectId ? { projectId: options.projectId } : {}),
+    projectId: options.projectId,
   });
 
   try {
@@ -85,11 +128,21 @@ async function main() {
     let preserved = 0;
     let skippedUnknownDistrict = 0;
     let skippedInvalidCoordinates = 0;
+    let skippedOutOfBounds = 0;
+    let skippedChangedSinceScan = 0;
+    let appliedCount = 0;
 
     for (const document of snapshot.docs) {
       const data = document.data();
       if (hasValidStoredCoordinates(data)) {
         preserved += 1;
+        continue;
+      }
+      if (hasOutOfBoundsCoordinates(data)) {
+        skippedOutOfBounds += 1;
+        console.warn(
+          `SKIP ${document.id}: out-of-bounds coordinates (${data.latitude}, ${data.longitude}); review manually.`,
+        );
         continue;
       }
       if (hasInvalidStoredCoordinates(data)) {
@@ -108,6 +161,7 @@ async function main() {
       changes.push({
         id: document.id,
         reference: document.ref,
+        updateTime: document.updateTime,
         district: data.district,
         update: {
           ...centroid,
@@ -126,22 +180,46 @@ async function main() {
     }
 
     if (options.apply) {
-      for (let offset = 0; offset < changes.length; offset += MAX_BATCH_SIZE) {
-        const chunk = changes.slice(offset, offset + MAX_BATCH_SIZE);
-        const batch = firestore.batch();
-        for (const change of chunk) batch.update(change.reference, change.update);
-        await batch.commit();
-        console.log(`Committed ${Math.min(offset + chunk.length, changes.length)}/${changes.length}.`);
+      for (const change of changes) {
+        const applied = await firestore.runTransaction(async (transaction) => {
+          const freshDoc = await transaction.get(change.reference);
+          if (!freshDoc.exists) return false;
+          const freshData = freshDoc.data() ?? {};
+          if (
+            hasValidStoredCoordinates(freshData) ||
+            hasOutOfBoundsCoordinates(freshData) ||
+            hasInvalidStoredCoordinates(freshData) ||
+            (change.updateTime && !freshDoc.updateTime.isEqual(change.updateTime))
+          ) {
+            return false;
+          }
+          transaction.update(change.reference, change.update);
+          return true;
+        });
+        if (applied) {
+          appliedCount += 1;
+        } else {
+          skippedChangedSinceScan += 1;
+          console.warn(`SKIP ${change.id}: document changed since initial scan.`);
+        }
       }
+      console.log(`Committed ${appliedCount}/${changes.length}.`);
     }
 
     console.log("\nBackfill summary");
     console.log(`  Documents scanned:             ${snapshot.size}`);
     console.log(`  Valid pins preserved:          ${preserved}`);
-    console.log(`  ${options.apply ? "Documents updated:" : "Documents ready to update:"} ${changes.length}`);
+    console.log(
+      `  ${options.apply ? "Documents updated:" : "Documents ready to update:"} ${options.apply ? appliedCount : changes.length}`,
+    );
     console.log(`  Unknown districts skipped:     ${skippedUnknownDistrict}`);
+    console.log(`  Out-of-bounds skipped:         ${skippedOutOfBounds}`);
     console.log(`  Invalid coordinates skipped:   ${skippedInvalidCoordinates}`);
-    if (!options.apply) console.log("  No writes performed. Re-run with --apply to commit.");
+    if (options.apply) {
+      console.log(`  Changed since scan skipped:    ${skippedChangedSinceScan}`);
+    } else {
+      console.log("  No writes performed. Re-run with --apply to commit.");
+    }
   } finally {
     await app.delete();
   }

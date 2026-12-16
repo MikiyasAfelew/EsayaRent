@@ -10,6 +10,9 @@ interface PropertyRepository {
 
     /** Epoch millis of the last successful network sync, or the newest cache entry. */
     val lastSynced: StateFlow<Long?>
+    /** Non-null when the latest Firestore properties listener failed. */
+    val listenerError: StateFlow<String?>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(null)
 
     fun getProperties(): Flow<List<Property>>
     fun getPropertiesByStatus(status: com.renteasy.app.domain.model.PropertyStatus): Flow<List<Property>>
