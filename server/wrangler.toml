@@ -1,0 +1,26 @@
+# RentEasy trusted backend (Person B / B2+).
+# This Worker owns all secrets and performs operations the Android app must not do.
+
+name = "renteasy-worker"
+main = "src/index.ts"
+compatibility_date = "2026-12-16"
+workers_dev = true
+
+# Optional: set this locally if you have multiple Cloudflare accounts.
+# account_id = "REPLACE_WITH_YOUR_CLOUDFLARE_ACCOUNT_ID"
+
+[vars]
+ENVIRONMENT = "dev"
+WORKER_VERSION = "0.1.0"
+FIREBASE_PROJECT_ID = "renteasy-app-bfd0a"
+
+# Never put real values for these in this file.
+# Set them with:
+#   wrangler secret put FIREBASE_SERVICE_ACCOUNT
+#   wrangler secret put CHAPA_SECRET_KEY
+#   wrangler secret put CHAPA_WEBHOOK_SECRET
+#   wrangler secret put FCM_PROJECT_ID
+#   wrangler secret put SUPABASE_URL
+#   wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+#
+# For local development, use an untracked server/.dev.vars file with the same keys.
