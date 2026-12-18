@@ -13,6 +13,8 @@ workers_dev = true
 ENVIRONMENT = "dev"
 WORKER_VERSION = "0.1.0"
 FIREBASE_PROJECT_ID = "renteasy-app-bfd0a"
+# Public client identifier consumed by the browser admin login form at /admin.
+FIREBASE_WEB_API_KEY = "AIzaSyDErh2FxN0e745x0jNehy9sRiKwq8pcVy4"
 
 # Never put real values for these in this file.
 # Set them with:

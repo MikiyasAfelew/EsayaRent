@@ -11,7 +11,7 @@ import type {
 
 const GOOGLE_OAUTH_SCOPE = [
   "https://www.googleapis.com/auth/firebase.database",
-  "https://www.googleapis.com/auth/firestore",
+  "https://www.googleapis.com/auth/datastore",
   "https://www.googleapis.com/auth/cloud-platform",
   "https://www.googleapis.com/auth/userinfo.email",
 ].join(" ");
@@ -293,8 +293,8 @@ export interface FirestoreWrite {
   update?: {
     name: string;
     fields: Record<string, unknown>;
-    updateMask?: { fieldPaths: string[] };
   };
+  updateMask?: { fieldPaths: string[] };
   delete?: string;
   transform?: {
     document: string;
@@ -359,6 +359,92 @@ export class FirestoreClient {
       body: JSON.stringify({ writes }),
     });
     if (!response.ok) throw new UpstreamError("Firestore commit failed.");
+  }
+
+  /** Atomically writes several full or partial documents in one commit. */
+  async commitPatches(
+    patches: Array<{ path: string; data: FirestoreDocument }>,
+  ): Promise<void> {
+    const writes: FirestoreWrite[] = patches.map(({ path, data }) => {
+      assertSafePath(path);
+      const fieldPaths = Object.keys(data);
+      if (fieldPaths.length === 0) {
+        throw new ValidationError("Update mask cannot be empty.");
+      }
+      return {
+        update: {
+          name: `projects/${this.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${path}`,
+          fields: toFields(data),
+        },
+        updateMask: { fieldPaths },
+      };
+    });
+    await this.commit(writes);
+  }
+
+  /** Runs a bounded collection query; only equality filters on safe field names are supported. */
+  async queryCollection(
+    collectionId: string,
+    options: {
+      whereEquals?: { field: string; value: string };
+      limit?: number;
+    } = {},
+  ): Promise<Array<{ id: string; data: FirestoreDocument }>> {
+    const collection = collectionId.trim();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(collection)) {
+      throw new ValidationError("Invalid collection name.");
+    }
+    const requestedLimit = options.limit ?? 100;
+    const limit = Math.min(Math.max(Math.trunc(requestedLimit), 1), 200);
+
+    const structuredQuery: Record<string, unknown> = {
+      from: [{ collectionId: collection }],
+      limit,
+    };
+    if (options.whereEquals) {
+      const field = options.whereEquals.field.trim();
+      if (!/^[A-Za-z0-9_]{1,128}$/.test(field)) {
+        throw new ValidationError("Invalid query field.");
+      }
+      structuredQuery.where = {
+        fieldFilter: {
+          field: { fieldPath: field },
+          op: "EQUAL",
+          value: { stringValue: String(options.whereEquals.value) },
+        },
+      };
+    }
+
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      this.env.FIREBASE_PROJECT_ID,
+    )}/databases/(default)/documents:runQuery`;
+    const response = await this.authorizedFetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ structuredQuery }),
+    });
+    if (!response.ok) throw new UpstreamError("Firestore query failed.");
+    const body: unknown = await response.json();
+    if (!Array.isArray(body)) {
+      throw new UpstreamError("Invalid Firestore query response.");
+    }
+
+    const results: Array<{ id: string; data: FirestoreDocument }> = [];
+    for (const entry of body) {
+      if (typeof entry !== "object" || entry === null) continue;
+      const document = (entry as { document?: unknown }).document;
+      if (typeof document !== "object" || document === null) continue;
+      const doc = document as { name?: unknown; fields?: unknown };
+      const name = typeof doc.name === "string" ? doc.name : "";
+      const id = name.substring(name.lastIndexOf("/") + 1);
+      if (!id) continue;
+      const fields =
+        typeof doc.fields === "object" && doc.fields !== null
+          ? (doc.fields as Record<string, unknown>)
+          : {};
+      results.push({ id, data: fromFields(fields) });
+    }
+    return results;
   }
 }
 

@@ -88,7 +88,7 @@ function compact(input: Record<string, unknown>): Record<string, unknown> {
   );
 }
 
-function assertAmount(amountCents: number): void {
+function assertAmount(amountCents: number): number {
   if (
     typeof amountCents !== "number" ||
     !Number.isFinite(amountCents) ||
@@ -97,6 +97,7 @@ function assertAmount(amountCents: number): void {
   ) {
     throw new ValidationError(`Amount must be at least ${MIN_AMOUNT_CENTS} cents.`);
   }
+  return amountCents;
 }
 
 function assertCurrency(currency: string): string {

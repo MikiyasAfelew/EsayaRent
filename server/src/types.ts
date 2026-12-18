@@ -39,6 +39,8 @@ export type ApiErrorCode =
   | "FORBIDDEN"
   | "VALIDATION_ERROR"
   | "NOT_FOUND"
+  | "ALREADY_REVIEWED"
+  | "BOOKING_NOT_ELIGIBLE"
   | "UPLOAD_LIMIT_EXCEEDED"
   | "STORAGE_UNAVAILABLE"
   | "UPSTREAM_ERROR"
@@ -77,7 +79,8 @@ export type VerificationSlot =
   | "ID_FRONT"
   | "ID_BACK"
   | "SELFIE"
-  | "OWNERSHIP_PROOF";
+  | "OWNERSHIP_PROOF"
+  | "BUSINESS_LICENSE";
 
 export interface SignedUploadRequest {
   kind: MediaKind;
@@ -133,6 +136,78 @@ export interface AdminDocumentsData {
 export interface SignedUrlData {
   url: string;
   expiresInSeconds: number;
+}
+
+export type AdminDecision = "APPROVE" | "REJECT";
+
+export interface AdminDecisionRequest {
+  decision: AdminDecision;
+  reason?: string;
+}
+
+export interface AdminVerificationDecisionData {
+  id: string;
+  status: "APPROVED" | "REJECTED";
+  verificationLevel: "ID_VERIFIED" | "FULLY_VERIFIED" | "BASIC";
+  isOwner: boolean;
+  reason?: string;
+}
+
+export interface AdminPropertyDecisionData {
+  id: string;
+  status: "APPROVED" | "REJECTED";
+  isVerified: boolean;
+  reason?: string;
+}
+
+export interface AdminVerificationListItem {
+  uid: string;
+  userName: string;
+  userEmail: string;
+  isOwner: boolean;
+  status: string;
+  submittedAt: number;
+  reviewedAt?: number;
+  rejectionReason?: string;
+  documents: {
+    idFront?: string;
+    idBack?: string;
+    selfie?: string;
+    ownershipProof?: string;
+    businessLicense?: string;
+  };
+}
+
+export interface AdminVerificationsData {
+  verifications: AdminVerificationListItem[];
+}
+
+export interface AdminPropertyListItem {
+  id: string;
+  title: string;
+  location: string;
+  district: string;
+  pricePerMonth: number;
+  currency: string;
+  category: string;
+  bedrooms: number;
+  bathrooms: number;
+  areaM2: number;
+  description: string;
+  ownerId: string;
+  ownerName: string;
+  status: string;
+  isVerified: boolean;
+  createdAt: number;
+  images: string[];
+  rejectionReason?: string;
+  listingPaymentStatus?: string;
+  listingFeePaidTotal?: number;
+  adminComment?: string;
+}
+
+export interface AdminPropertiesData {
+  properties: AdminPropertyListItem[];
 }
 
 export interface AuditLog {

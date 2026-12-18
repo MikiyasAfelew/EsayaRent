@@ -258,13 +258,19 @@ export async function handlePaymentIntent(
       updatedAt: now,
     };
 
-    // Write the pending booking before calling Chapa so the app-killed flow has a record.
-    await firestore.patchDocument(`bookings/${bookingId}`, booking);
-    await firestore.patchDocument(`paymentRefs/${txRef}`, {
-      bookingId,
-      userId: uid,
-      createdAt: now,
-    });
+    // Atomically write the pending booking and txRef mapping before calling Chapa
+    // so the app-killed flow always has a consistent record.
+    await firestore.commitPatches([
+      { path: `bookings/${bookingId}`, data: booking },
+      {
+        path: `paymentRefs/${txRef}`,
+        data: {
+          bookingId,
+          userId: uid,
+          createdAt: now,
+        },
+      },
+    ]);
 
     let checkoutUrl: string;
     try {
@@ -313,9 +319,260 @@ export async function handlePaymentIntent(
   }
 }
 
+async function verifyAndApplyPayment(
+  firestore: ReturnType<typeof createFirestoreClient>,
+  env: Env,
+  txRef: string,
+  bookingId: string,
+  booking: FirestoreDocument,
+): Promise<PaymentStatusData> {
+  const amountEtb = requirePositiveInteger(booking.totalPrice, "totalPrice");
+  const amountCents =
+    typeof booking.amountCents === "number" && Number.isFinite(booking.amountCents)
+      ? booking.amountCents
+      : amountEtb * CHAPA_AMOUNT_MULTIPLIER;
+
+  const existingPayment = await firestore.getDocument(`payments/${txRef}`);
+  if (existingPayment?.status === "SUCCESS" || booking.paymentStatus === "SUCCESS") {
+    return toPaymentData(
+      txRef,
+      bookingId,
+      amountEtb,
+      "SUCCESS",
+      existingPayment ?? booking,
+      optionalString(existingPayment?.chapaStatus ?? booking.chapaStatus),
+    );
+  }
+
+  const chapaReference =
+    typeof booking.chapaReference === "string" && booking.chapaReference.length > 0
+      ? booking.chapaReference
+      : txRef;
+  const verification = await verifyPayment(env, chapaReference);
+  const verified = isSuccessfulPayment(verification, {
+    amountCents,
+    currency: CURRENCY,
+    // Some Chapa responses omit merchant_reference; the txRef -> booking
+    // mapping above already binds this verification to the correct booking.
+    merchantReference: verification.merchantReference ? txRef : undefined,
+  });
+
+  const verifiedAt = Date.now();
+  const rawStatus = verification.status ?? "UNKNOWN";
+
+  if (verified) {
+    const payment: FirestoreDocument = {
+      txRef,
+      bookingId,
+      propertyId: typeof booking.propertyId === "string" ? booking.propertyId : "",
+      userId: typeof booking.userId === "string" ? booking.userId : "",
+      ownerId: typeof booking.ownerId === "string" ? booking.ownerId : "",
+      amount: amountEtb,
+      currency: CURRENCY,
+      status: "SUCCESS",
+      chapaReference: verification.chapaReference ?? chapaReference,
+      method: verification.paymentMethod ?? "",
+      verifiedAt,
+      createdAt: verifiedAt,
+    };
+    const patches: Array<{ path: string; data: FirestoreDocument }> = [];
+    if (!existingPayment) {
+      patches.push({ path: `payments/${txRef}`, data: payment });
+    }
+    patches.push({
+      path: `bookings/${bookingId}`,
+      data: {
+        status: "CONFIRMED",
+        paymentStatus: "SUCCESS",
+        chapaStatus: rawStatus,
+        verifiedAt,
+        updatedAt: verifiedAt,
+      },
+    });
+    const propertyId = typeof booking.propertyId === "string" ? booking.propertyId : "";
+    if (propertyId) {
+      patches.push({ path: `properties/${propertyId}`, data: { status: "RENTED" } });
+    }
+    await firestore.commitPatches(patches);
+    return toPaymentData(txRef, bookingId, amountEtb, "SUCCESS", payment, rawStatus);
+  }
+
+  // Fail closed if Chapa claims success but amount/currency/reference did not match.
+  if (rawStatus.trim().toUpperCase() === "SUCCESS") {
+    throw new ValidationError("Payment verification did not match the booking.");
+  }
+
+  const status = chapaStatusToPaymentStatus(rawStatus);
+  if (status !== "PENDING") {
+    await firestore.patchDocument(
+      `bookings/${bookingId}`,
+      {
+        status: "CANCELLED",
+        paymentStatus: status,
+        chapaStatus: rawStatus,
+        updatedAt: verifiedAt,
+      },
+      ["status", "paymentStatus", "chapaStatus", "updatedAt"],
+    );
+  }
+  return toPaymentData(
+    txRef,
+    bookingId,
+    amountEtb,
+    status,
+    { method: verification.paymentMethod ?? "" },
+    rawStatus,
+  );
+}
+
+async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return Array.from(new Uint8Array(signature))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function timingSafeEqualHex(actual: string, expected: string): boolean {
+  const a = actual.trim().toLowerCase();
+  const b = expected.trim().toLowerCase();
+  if (!/^[0-9a-f]+$/.test(a) || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function verifyChapaWebhookSignature(
+  request: Request,
+  rawBody: string,
+  env: Env,
+): Promise<boolean> {
+  const payloadSignature = request.headers.get("x-chapa-signature");
+  const secretSignature = request.headers.get("chapa-signature");
+  const webhookSecret =
+    typeof env.CHAPA_WEBHOOK_SECRET === "string" ? env.CHAPA_WEBHOOK_SECRET.trim() : "";
+  const secretKey = typeof env.CHAPA_SECRET_KEY === "string" ? env.CHAPA_SECRET_KEY.trim() : "";
+
+  if (webhookSecret && payloadSignature) {
+    const expected = await hmacSha256Hex(webhookSecret, rawBody);
+    if (timingSafeEqualHex(payloadSignature, expected)) return true;
+  }
+
+  if (secretSignature) {
+    if (webhookSecret) {
+      const expected = await hmacSha256Hex(webhookSecret, webhookSecret);
+      if (timingSafeEqualHex(secretSignature, expected)) return true;
+    }
+    if (secretKey) {
+      const expected = await hmacSha256Hex(secretKey, secretKey);
+      if (timingSafeEqualHex(secretSignature, expected)) return true;
+    }
+  }
+  return false;
+}
+
+function webhookStringField(
+  record: Record<string, unknown> | null,
+  ...keys: string[]
+): string | null {
+  if (!record) return null;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  }
+  return null;
+}
+
+function extractWebhookTxRef(payload: Record<string, unknown>): string | null {
+  const nested = asRecord(payload.data);
+  return (
+    webhookStringField(
+      payload,
+      "tx_ref",
+      "txRef",
+      "merchant_reference",
+      "merchantReference",
+    ) ??
+    webhookStringField(
+      nested,
+      "tx_ref",
+      "txRef",
+      "merchant_reference",
+      "merchantReference",
+    )
+  );
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 /**
- * GET /payments/{txRef} — re-verifies with Chapa on each poll. There is no webhook
- * in this build, so this endpoint is the source of truth after the app restarts.
+ * POST /webhooks/chapa — public route authenticated by Chapa's HMAC signature.
+ * Re-queries Chapa verification before changing any booking state and is idempotent.
+ */
+export async function handleChapaWebhook(request: Request, env: Env): Promise<Response> {
+  try {
+    const rawBody = await request.text();
+    const signatureValid = await verifyChapaWebhookSignature(request, rawBody, env);
+    if (!signatureValid) {
+      throw new ValidationError("Invalid webhook signature.");
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      throw new ValidationError("Invalid webhook payload.");
+    }
+    const payload = asRecord(parsed);
+    if (!payload) throw new ValidationError("Invalid webhook payload.");
+
+    const event = webhookStringField(payload, "event", "type");
+    if (event && event.toLowerCase().startsWith("payout")) {
+      return jsonResponse(successEnvelope({ status: "IGNORED" }));
+    }
+
+    const txRefRaw = extractWebhookTxRef(payload);
+    if (!txRefRaw) throw new ValidationError("Webhook payload has no transaction reference.");
+    const txRef = requireDocumentId(txRefRaw, "tx_ref");
+
+    const firestore = createFirestoreClient(env);
+    const mapping = await firestore.getDocument(`paymentRefs/${txRef}`);
+    if (!mapping) {
+      throw new NotFoundError("Payment reference not found.");
+    }
+    const bookingId = requireDocumentId(mapping.bookingId, "bookingId");
+    const booking = await firestore.getDocument(`bookings/${bookingId}`);
+    if (!booking) {
+      throw new NotFoundError("Booking not found.");
+    }
+    const storedTxRef = typeof booking.txRef === "string" ? booking.txRef : txRef;
+    if (storedTxRef !== txRef) {
+      throw new ValidationError("Payment reference does not match this booking.");
+    }
+
+    const data = await verifyAndApplyPayment(firestore, env, txRef, bookingId, booking);
+    return jsonResponse(successEnvelope(data));
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+/**
+ * GET /payments/{txRef} — re-verifies with Chapa on each poll. This remains the
+ * source of truth after an app restart, alongside POST /webhooks/chapa.
  */
 export async function handleGetPayment(
   _request: Request,
@@ -346,107 +603,8 @@ export async function handleGetPayment(
       throw new ValidationError("Payment reference does not match this booking.");
     }
 
-    const amountEtb = requirePositiveInteger(booking.totalPrice, "totalPrice");
-    const amountCents =
-      typeof booking.amountCents === "number" && Number.isFinite(booking.amountCents)
-        ? booking.amountCents
-        : amountEtb * CHAPA_AMOUNT_MULTIPLIER;
-
-    const existingPayment = await firestore.getDocument(`payments/${txRef}`);
-    if (existingPayment?.status === "SUCCESS" || booking.paymentStatus === "SUCCESS") {
-      return jsonResponse(
-        successEnvelope(
-          toPaymentData(
-            txRef,
-            bookingId,
-            amountEtb,
-            "SUCCESS",
-            existingPayment ?? booking,
-            optionalString(existingPayment?.chapaStatus ?? booking.chapaStatus),
-          ),
-        ),
-      );
-    }
-
-    const chapaReference =
-      typeof booking.chapaReference === "string" && booking.chapaReference.length > 0
-        ? booking.chapaReference
-        : txRef;
-    const verification = await verifyPayment(env, chapaReference);
-    const verified = isSuccessfulPayment(verification, {
-      amountCents,
-      currency: CURRENCY,
-      // Some Chapa responses omit merchant_reference; the txRef -> booking
-      // mapping above already binds this verification to the correct booking.
-      merchantReference: verification.merchantReference ? txRef : undefined,
-    });
-
-    const verifiedAt = Date.now();
-    const rawStatus = verification.status ?? "UNKNOWN";
-
-    if (verified) {
-      const payment: FirestoreDocument = {
-        txRef,
-        bookingId,
-        propertyId: typeof booking.propertyId === "string" ? booking.propertyId : "",
-        userId: typeof booking.userId === "string" ? booking.userId : "",
-        ownerId: typeof booking.ownerId === "string" ? booking.ownerId : "",
-        amount: amountEtb,
-        currency: CURRENCY,
-        status: "SUCCESS",
-        chapaReference: verification.chapaReference ?? chapaReference,
-        method: verification.paymentMethod ?? "",
-        verifiedAt,
-        createdAt: verifiedAt,
-      };
-      if (!existingPayment) {
-        await firestore.patchDocument(`payments/${txRef}`, payment);
-      }
-      await firestore.patchDocument(
-        `bookings/${bookingId}`,
-        {
-          status: "CONFIRMED",
-          paymentStatus: "SUCCESS",
-          chapaStatus: rawStatus,
-          verifiedAt,
-          updatedAt: verifiedAt,
-        },
-        ["status", "paymentStatus", "chapaStatus", "verifiedAt", "updatedAt"],
-      );
-      const propertyId = typeof booking.propertyId === "string" ? booking.propertyId : "";
-      if (propertyId) {
-        await firestore.patchDocument(`properties/${propertyId}`, { status: "RENTED" }, ["status"]);
-      }
-      return jsonResponse(
-        successEnvelope(toPaymentData(txRef, bookingId, amountEtb, "SUCCESS", payment, rawStatus)),
-      );
-    }
-
-    const status = chapaStatusToPaymentStatus(rawStatus);
-    if (status !== "PENDING") {
-      await firestore.patchDocument(
-        `bookings/${bookingId}`,
-        {
-          status: "CANCELLED",
-          paymentStatus: status,
-          chapaStatus: rawStatus,
-          updatedAt: verifiedAt,
-        },
-        ["status", "paymentStatus", "chapaStatus", "updatedAt"],
-      );
-    }
-    return jsonResponse(
-      successEnvelope(
-        toPaymentData(
-          txRef,
-          bookingId,
-          amountEtb,
-          status,
-          { method: verification.paymentMethod ?? "" },
-          rawStatus,
-        ),
-      ),
-    );
+    const data = await verifyAndApplyPayment(firestore, env, txRef, bookingId, booking);
+    return jsonResponse(successEnvelope(data));
   } catch (error) {
     return errorResponse(error);
   }
