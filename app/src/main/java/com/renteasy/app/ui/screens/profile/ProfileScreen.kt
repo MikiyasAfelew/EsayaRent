@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,6 +52,7 @@ fun ProfileScreen(
     ownerViewModel: com.renteasy.app.ui.screens.owner.OwnerDashboardViewModel = hiltViewModel()
 ) {
     val currentUser by viewModel.currentUser.collectAsState(initial = null)
+    val uriHandler = LocalUriHandler.current
     var showSignInPrompt by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
@@ -257,7 +259,13 @@ fun ProfileScreen(
                     badge = if (currentUser == null) { { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp)) } } else null
                 )
                 if (currentUser?.isAdmin == true) {
-                    MenuRow(Icons.Outlined.AdminPanelSettings, "Admin Panel (Web only)")
+                    MenuRow(
+                        icon = Icons.Outlined.AdminPanelSettings,
+                        label = "Admin Panel",
+                        onClick = {
+                            uriHandler.openUri("https://renteasy-worker.renteasy-dev.workers.dev/admin")
+                        }
+                    )
                 }
                 MenuRow(
                     icon = Icons.Outlined.VerifiedUser,
