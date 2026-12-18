@@ -52,7 +52,9 @@ service cloud.firestore {
         || (signedIn() && resource.data.ownerId == request.auth.uid);
       allow create: if signedIn()
         && request.resource.data.ownerId == request.auth.uid
-        && request.resource.data.status == 'PENDING'
+        && request.resource.data.status in ['DRAFT', 'PENDING']
+        && (!('listingPaymentStatus' in request.resource.data) || request.resource.data.listingPaymentStatus == 'UNPAID')
+        && (!('listingFeePaidTotal' in request.resource.data) || request.resource.data.listingFeePaidTotal == 0)
         && (!('verified' in request.resource.data) || request.resource.data.verified == false)
         && (!('isVerified' in request.resource.data) || request.resource.data.isVerified == false)
         && (!('ownerRating' in request.resource.data) || request.resource.data.ownerRating == 0)
@@ -64,11 +66,15 @@ service cloud.firestore {
             && resource.data.ownerId == request.auth.uid
             && !request.resource.data.diff(resource.data).affectedKeys()
                  .hasAny(['status', 'verified', 'isVerified', 'ownerRating', 'occupancyRate',
-                          'ownerId', 'averageRating', 'reviewCount']));
+                          'ownerId', 'averageRating', 'reviewCount', 'adminComment',
+                          'listingPaymentStatus', 'listingFeePaidTotal', 'paidForPrice',
+                          'listingFeeTxRef', 'listingFeePaidAt'])
+            && (resource.data.listingPaymentStatus != 'PAID'
+                || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pricePerMonth'])));
       allow delete: if isAdmin()
         || (signedIn()
             && resource.data.ownerId == request.auth.uid
-            && resource.data.status == 'PENDING');
+            && resource.data.status in ['DRAFT', 'PENDING']);
 
       match /reviews/{reviewId} {
         allow read: if true;
@@ -89,6 +95,14 @@ service cloud.firestore {
     match /payments/{txRef} {
       allow read: if signedIn() && (
         resource.data.userId == request.auth.uid
+        || isAdmin()
+      );
+      allow write: if false;
+    }
+
+    match /listing_payments/{txRef} {
+      allow read: if signedIn() && (
+        resource.data.ownerId == request.auth.uid
         || isAdmin()
       );
       allow write: if false;

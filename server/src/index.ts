@@ -1,7 +1,12 @@
 import {
   handleAdminDocumentUrl,
   handleAdminDocuments,
+  handleAdminProperties,
+  handleAdminPropertyDecision,
+  handleAdminVerificationDecision,
+  handleAdminVerifications,
 } from "./admin";
+import { renderAdminPage } from "./adminPage";
 import { authenticate } from "./auth";
 import {
   ValidationError,
@@ -16,7 +21,19 @@ import {
   handleVerificationFinalize,
   handleVerificationUploadUrl,
 } from "./media";
-import { handleGetPayment, handlePaymentIntent } from "./payments";
+import { handleAdminPropertyReview } from "./adminListingReview";
+import { handleCreateBookingRequest } from "./freeBookings";
+import {
+  handleCancelListing,
+  handleResubmitListing,
+} from "./listingLifecycle";
+import {
+  handleGetListingPayment,
+  handleListingPaymentIntent,
+  handleListingPriceAdjustment,
+} from "./listingPayments";
+import { handleChapaWebhook, handleGetPayment, handlePaymentIntent } from "./payments";
+import { handleSubmitReview } from "./reviews";
 import type { AuthContext, Env, HealthData } from "./types";
 
 interface Route {
@@ -91,6 +108,69 @@ function buildRoutes(request: Request, env: Env): Route[] {
       },
     },
     {
+      method: "GET",
+      pattern: /^\/admin$/,
+      publicRoute: true,
+      handle: async () => {
+        const apiKey =
+          typeof env.FIREBASE_WEB_API_KEY === "string"
+            ? env.FIREBASE_WEB_API_KEY.trim()
+            : "";
+        return new Response(renderAdminPage(apiKey), {
+          status: 200,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "no-referrer",
+            "content-security-policy": [
+              "default-src 'none'",
+              "base-uri 'none'",
+              "form-action 'self'",
+              "img-src 'self' data: https:",
+              "style-src 'unsafe-inline'",
+              "script-src 'unsafe-inline'",
+              "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+            ].join("; "),
+          },
+        });
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/admin\/verifications$/,
+      handle: (_params, auth) =>
+        handleAdminVerifications(auth as AuthContext, env, request),
+    },
+    {
+      method: "POST",
+      pattern: /^\/admin\/verifications\/([^/]+)\/decision$/,
+      handle: (params, auth) =>
+        handleAdminVerificationDecision(
+          auth as AuthContext,
+          env,
+          params[0] ?? "",
+          request,
+        ),
+    },
+    {
+      method: "GET",
+      pattern: /^\/admin\/properties$/,
+      handle: (_params, auth) =>
+        handleAdminProperties(auth as AuthContext, env, request),
+    },
+    {
+      method: "POST",
+      pattern: /^\/admin\/properties\/([^/]+)\/decision$/,
+      handle: (params, auth) =>
+        handleAdminPropertyDecision(
+          auth as AuthContext,
+          env,
+          params[0] ?? "",
+          request,
+        ),
+    },
+    {
       method: "POST",
       pattern: /^\/media\/upload-url$/,
       handle: (_params, auth) => handleMediaUploadUrl(request, auth as AuthContext, env),
@@ -128,6 +208,12 @@ function buildRoutes(request: Request, env: Env): Route[] {
     },
     {
       method: "POST",
+      pattern: /^\/webhooks\/chapa$/,
+      publicRoute: true,
+      handle: () => handleChapaWebhook(request, env),
+    },
+    {
+      method: "POST",
       pattern: /^\/payments\/intent$/,
       handle: (_params, auth) => handlePaymentIntent(request, auth as AuthContext, env),
     },
@@ -136,6 +222,53 @@ function buildRoutes(request: Request, env: Env): Route[] {
       pattern: /^\/payments\/([^/]+)$/,
       handle: (params, auth) =>
         handleGetPayment(request, auth as AuthContext, env, params[0] ?? ""),
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews$/,
+      handle: (_params, auth) => handleSubmitReview(request, auth as AuthContext, env),
+    },
+    {
+      method: "POST",
+      pattern: /^\/listings\/payment\/intent$/,
+      handle: (_params, auth) =>
+        handleListingPaymentIntent(request, auth as AuthContext, env),
+    },
+    {
+      method: "GET",
+      pattern: /^\/listings\/payment\/([^/]+)$/,
+      handle: (params, auth) =>
+        handleGetListingPayment(request, auth as AuthContext, env, params[0] ?? ""),
+    },
+    {
+      method: "POST",
+      pattern: /^\/listings\/([^/]+)\/price-adjustment$/,
+      handle: (params, auth) =>
+        handleListingPriceAdjustment(request, auth as AuthContext, env, params[0] ?? ""),
+    },
+    {
+      method: "POST",
+      pattern: /^\/listings\/([^/]+)\/cancel$/,
+      handle: (params, auth) =>
+        handleCancelListing(request, auth as AuthContext, env, params[0] ?? ""),
+    },
+    {
+      method: "POST",
+      pattern: /^\/listings\/([^/]+)\/resubmit$/,
+      handle: (params, auth) =>
+        handleResubmitListing(request, auth as AuthContext, env, params[0] ?? ""),
+    },
+    {
+      method: "POST",
+      pattern: /^\/admin\/properties\/([^/]+)\/review$/,
+      handle: (params, auth) =>
+        handleAdminPropertyReview(request, auth as AuthContext, env, params[0] ?? ""),
+    },
+    {
+      method: "POST",
+      pattern: /^\/bookings\/request$/,
+      handle: (_params, auth) =>
+        handleCreateBookingRequest(request, auth as AuthContext, env),
     },
   ];
 }
