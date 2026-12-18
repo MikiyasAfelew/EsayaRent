@@ -32,8 +32,12 @@ import {
   handleListingPaymentIntent,
   handleListingPriceAdjustment,
 } from "./listingPayments";
+import {
+  handleTestNotification,
+  processNotificationsOutbox,
+} from "./fcm";
 import { handleChapaWebhook, handleGetPayment, handlePaymentIntent } from "./payments";
-import { handleSubmitReview } from "./reviews";
+import { handleAdminDeleteReview, handleSubmitReview } from "./reviews";
 import type { AuthContext, Env, HealthData } from "./types";
 
 interface Route {
@@ -270,6 +274,18 @@ function buildRoutes(request: Request, env: Env): Route[] {
       handle: (_params, auth) =>
         handleCreateBookingRequest(request, auth as AuthContext, env),
     },
+    {
+      method: "POST",
+      pattern: /^\/notifications\/test$/,
+      handle: (_params, auth) =>
+        handleTestNotification(request, auth as AuthContext, env),
+    },
+    {
+      method: "POST",
+      pattern: /^\/admin\/reviews\/([^/]+)\/([^/]+)\/delete$/,
+      handle: (params, auth) =>
+        handleAdminDeleteReview(auth as AuthContext, env, params[0] ?? "", params[1] ?? ""),
+    },
   ];
 }
 
@@ -319,5 +335,8 @@ export default {
         requestId,
       );
     }
+  },
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    await processNotificationsOutbox(env);
   },
 } satisfies ExportedHandler<Env>;

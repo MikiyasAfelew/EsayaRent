@@ -165,6 +165,10 @@ async function mintAccessToken(env: Env): Promise<CachedToken> {
   };
 }
 
+export async function getOAuthAccessToken(env: Env): Promise<string> {
+  return getAccessToken(env);
+}
+
 async function getAccessToken(env: Env): Promise<string> {
   const now = Date.now();
   if (memoryTokenCache && memoryTokenCache.expiresAtMs > now) {

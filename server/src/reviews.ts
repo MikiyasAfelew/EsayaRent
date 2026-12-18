@@ -167,3 +167,73 @@ export async function handleSubmitReview(
     return errorResponse(error);
   }
 }
+
+/**
+ * POST /admin/reviews/:propertyId/:reviewId/delete — admin moderation delete.
+ * Deletes the review and recalculates `averageRating` and `reviewCount`.
+ */
+export async function handleAdminDeleteReview(
+  auth: AuthContext,
+  env: Env,
+  propertyIdParam: string,
+  reviewIdParam: string,
+): Promise<Response> {
+  try {
+    if (!auth.admin) {
+      throw new ForbiddenError("Admin claim required.");
+    }
+    const propertyId = requireDocumentId(propertyIdParam, "propertyId");
+    const reviewId = requireDocumentId(reviewIdParam, "reviewId");
+
+    const firestore = createFirestoreClient(env);
+    const reviewPath = `properties/${propertyId}/reviews/${reviewId}`;
+    const existing = await firestore.getDocument(reviewPath);
+    if (!existing) {
+      throw new NotFoundError("Review not found.");
+    }
+
+    const property = await firestore.getDocument(`properties/${propertyId}`);
+    if (!property) {
+      throw new NotFoundError("Property not found.");
+    }
+
+    const deletedRating = nonNegativeNumber(existing.rating);
+    const prevCount = Math.trunc(nonNegativeNumber(property.reviewCount));
+    const prevAverage = nonNegativeNumber(property.averageRating);
+    const reviewCount = Math.max(0, prevCount - 1);
+    const averageRating =
+      reviewCount === 0
+        ? 0
+        : Number(
+            Math.max(0, ((prevAverage * prevCount) - deletedRating) / reviewCount).toFixed(2),
+          );
+
+    await firestore.commit([
+      {
+        delete: `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${reviewPath}`,
+      },
+      {
+        update: {
+          name: `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/properties/${propertyId}`,
+          fields: {
+            averageRating: { doubleValue: averageRating },
+            reviewCount: { integerValue: String(reviewCount) },
+          },
+        },
+        updateMask: { fieldPaths: ["averageRating", "reviewCount"] },
+      },
+    ]);
+
+    return jsonResponse(
+      successEnvelope({
+        propertyId,
+        reviewId,
+        deleted: true,
+        averageRating,
+        reviewCount,
+      }),
+    );
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
