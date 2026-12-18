@@ -381,96 +381,55 @@ fun IdentityVerificationScreen(
                             else -> scope.launch {
                                 isSubmitting = true
                                 try {
-                                    val uid = viewModel.currentUser.value?.id ?: ""
-                                    val storage = FirebaseStorage.getInstance()
+                                    val uid = viewModel.currentUser.value?.id
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: throw IllegalStateException("User not authenticated")
                                     val firestore = FirebaseFirestore.getInstance()
 
-                                                                         // Helper: upload one URI to Storage, return download URL
-                                     suspend fun uploadDoc(uri: Uri?, slot: String): String? {
-                                         uri ?: return null
-                                         val ref = storage.reference.child("verifications/$uid/$slot.jpg")
-                                         try {
-                                             val inputStream = context.contentResolver.openInputStream(uri)
-                                                 ?: return null
-                                             ref.putStream(inputStream).await()
-                                             inputStream.close()
-                                             return ref.downloadUrl.await().toString()
-                                         } catch (storageError: Exception) {
-                                             android.util.Log.w("VerificationUpload", "Storage upload failed for " + slot + ", using memory-safe Base64 fallback: " + storageError.message)
-                                             try {
-                                                 val maxDimension = 400
-                                                 val resolver = context.contentResolver
-                                                 val options = android.graphics.BitmapFactory.Options().apply {
-                                                     inJustDecodeBounds = true
-                                                 }
-                                                 resolver.openInputStream(uri)?.use { input ->
-                                                     android.graphics.BitmapFactory.decodeStream(input, null, options)
-                                                 }
-                                                 var inSampleSize = 1
-                                                 val srcWidth = options.outWidth
-                                                 val srcHeight = options.outHeight
-                                                 if (srcWidth > maxDimension || srcHeight > maxDimension) {
-                                                     val halfWidth = srcWidth / 2
-                                                     val halfHeight = srcHeight / 2
-                                                     while ((halfWidth / inSampleSize) >= maxDimension && (halfHeight / inSampleSize) >= maxDimension) {
-                                                         inSampleSize *= 2
-                                                     }
-                                                 }
-                                                 val decodeOptions = android.graphics.BitmapFactory.Options().apply {
-                                                     this.inSampleSize = inSampleSize
-                                                 }
-                                                 val bitmap = resolver.openInputStream(uri)?.use { input ->
-                                                     android.graphics.BitmapFactory.decodeStream(input, null, decodeOptions)
-                                                 } ?: return null
-                                                 val scaledBitmap = if (bitmap.width > maxDimension || bitmap.height > maxDimension) {
-                                                     val scale = maxDimension.toFloat() / maxOf(bitmap.width, bitmap.height)
-                                                     android.graphics.Bitmap.createScaledBitmap(
-                                                         bitmap,
-                                                         (bitmap.width * scale).toInt(),
-                                                         (bitmap.height * scale).toInt(),
-                                                         true
-                                                     )
-                                                 } else bitmap
-                                                 val baos = java.io.ByteArrayOutputStream()
-                                                 scaledBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 50, baos)
-                                                 val base64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
-                                                 return "data:image/jpeg;base64," + base64
-                                             } catch (fallbackError: Exception) {
-                                                 android.util.Log.e("VerificationUpload", "Base64 fallback failed for " + slot + ": " + fallbackError.message, fallbackError)
-                                                 return null
-                                             }
-                                         }
-                                     }
-                                    val idFrontUrl  = uploadDoc(idFrontUri,  "id_front")
-                                    val idBackUrl   = uploadDoc(idBackUri,   "id_back")
-                                    val selfieUrl   = uploadDoc(selfieUri,   "selfie")
-                                    val ownerUrl    = if (isOwner) uploadDoc(ownershipUri, "ownership_proof") else null
-                                    val licenseUrl  = if (isOwner) uploadDoc(licenseUri,  "business_license") else null
+                                    // Upload private documents to Supabase Storage via the Worker.
+                                    // The Worker writes `documents.{slot}`, `status`, and `submittedAt`
+                                    // to verifications/{uid} and sets users/{uid}.verificationLevel.
+                                    idFrontUri?.let {
+                                        viewModel.uploadVerificationDocument("ID_FRONT", it)
+                                    }
+                                    idBackUri?.let {
+                                        viewModel.uploadVerificationDocument("ID_BACK", it)
+                                    }
+                                    selfieUri?.let {
+                                        viewModel.uploadVerificationDocument("SELFIE", it)
+                                    }
+                                    if (isOwner) {
+                                        ownershipUri?.let {
+                                            viewModel.uploadVerificationDocument("OWNERSHIP_PROOF", it)
+                                        }
+                                        licenseUri?.let {
+                                            viewModel.uploadVerificationDocument("BUSINESS_LICENSE", it)
+                                        }
+                                    }
 
-                                    // Write metadata to Firestore verifications/{uid}
-                                    val meta = mutableMapOf<String, Any>(
-                                        "userId"       to uid,
-                                        "userName"     to (viewModel.currentUser.value?.fullName ?: ""),
-                                        "userEmail"    to (viewModel.currentUser.value?.email ?: ""),
-                                        "isOwner"      to isOwner,
-                                        "status"       to "PENDING_REVIEW",
-                                        "submittedAt"  to System.currentTimeMillis()
+                                    // Merge display metadata without overwriting Worker-written
+                                    // `documents.{slot}` or any legacy Base64 document fields.
+                                    val meta = mapOf<String, Any>(
+                                        "userId" to uid,
+                                        "userName" to (viewModel.currentUser.value?.fullName ?: ""),
+                                        "userEmail" to (viewModel.currentUser.value?.email ?: ""),
+                                        "isOwner" to isOwner
                                     )
-                                    idFrontUrl?.let  { meta["idFrontUrl"]       = it }
-                                    idBackUrl?.let   { meta["idBackUrl"]        = it }
-                                    selfieUrl?.let   { meta["selfieUrl"]        = it }
-                                    ownerUrl?.let    { meta["ownershipProofUrl"] = it }
-                                    licenseUrl?.let  { meta["businessLicenseUrl"] = it }
+                                    firestore.collection("verifications").document(uid)
+                                        .set(meta, com.google.firebase.firestore.SetOptions.merge())
+                                        .await()
 
-                                    firestore.collection("verifications").document(uid).set(meta).await()
-
-                                    // Update user verification level
-                                    viewModel.updateVerificationLevel(UserVerificationLevel.PENDING_REVIEW)
+                                    isSubmitting = false
+                                    onVerificationSubmitted()
                                 } catch (e: Exception) {
                                     android.util.Log.e("VerificationUpload", "Upload failed", e)
+                                    isSubmitting = false
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        e.message ?: "Failed to upload verification documents. Please try again.",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
                                 }
-                                isSubmitting = false
-                                onVerificationSubmitted()
                             }
                         }
                     },

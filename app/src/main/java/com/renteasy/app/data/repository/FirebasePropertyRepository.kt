@@ -1,7 +1,6 @@
 package com.renteasy.app.data.repository
 
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.storage.FirebaseStorage
 import com.renteasy.app.data.local.PropertyDao
 import com.renteasy.app.data.local.PropertyEntity
 import com.renteasy.app.di.IoDispatcher
@@ -35,6 +34,7 @@ import android.content.Context
 class FirebasePropertyRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val propertyDao: PropertyDao,
+    private val mediaUploader: WorkerMediaUploader,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @ApplicationContext private val context: Context
 ) : PropertyRepository {
@@ -137,7 +137,18 @@ class FirebasePropertyRepository @Inject constructor(
             propertyDao.lastCachedAt()?.let { _lastSynced.value = it }
         }
 
+        // The Firestore rules only allow reading public listing statuses, and
+        // security rules are not filters: an unfiltered collection listener is
+        // rejected with PERMISSION_DENIED for guests/renters. Keep the query
+        // constrained to the same statuses the rules allow.
+        val publicStatuses = listOf(
+            PropertyStatus.APPROVED.name,
+            PropertyStatus.AVAILABLE.name,
+            PropertyStatus.RESERVED.name,
+            PropertyStatus.RENTED.name
+        )
         val subscription = firestore.collection("properties")
+            .whereIn("status", publicStatuses)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     android.util.Log.e("FirebasePropertyRepo", "getProperties error: ${error.message}", error)
@@ -193,7 +204,7 @@ class FirebasePropertyRepository @Inject constructor(
                 }
             }
         awaitClose { subscription.remove() }
-    }
+    }.flowOn(ioDispatcher)
 
     override fun getPropertyById(id: String): Flow<Property?> = callbackFlow {
         val cacheJob = launch {
@@ -242,115 +253,29 @@ class FirebasePropertyRepository @Inject constructor(
         }
     }.flowOn(ioDispatcher)
 
-    private val storage = FirebaseStorage.getInstance()
-
-    /** Upload a content:// URI to Firebase Storage and return the https download URL. */
-    private suspend fun uploadImageToStorage(uriStr: String, storagePath: String): String {
-        val uri = android.net.Uri.parse(uriStr)
-        val ref = storage.reference.child(storagePath)
-        // Use putStream via ContentResolver — more reliable than putFile with content:// URIs
-        val inputStream = context.contentResolver.openInputStream(uri)
-            ?: throw Exception("Cannot read selected image")
-        ref.putStream(inputStream).await()
-        inputStream.close()
-        return ref.downloadUrl.await().toString()
-    }
-
-    private fun getFallbackStockImage(category: PropertyCategory, index: Int): String {
-        val houseImages = listOf(
-            "https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800",
-            "https://images.unsplash.com/photo-1613490493576-7fde63acd811?auto=format&fit=crop&q=80&w=800",
-            "https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&q=80&w=800"
-        )
-        val apartmentImages = listOf(
-            "https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?auto=format&fit=crop&q=80&w=800",
-            "https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?auto=format&fit=crop&q=80&w=800",
-            "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&q=80&w=800"
-        )
-        val officeImages = listOf(
-            "https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&q=80&w=800",
-            "https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&q=80&w=800"
-        )
-        val list = when (category) {
-            PropertyCategory.HOUSE -> houseImages
-            PropertyCategory.APARTMENT -> apartmentImages
-            PropertyCategory.OFFICE -> officeImages
-            PropertyCategory.GUEST -> houseImages
-        }
-        return list.getOrElse(index % list.size) { list[0] }
-    }
-
-    private fun getBase64ImageFallback(uriStr: String): String {
-        return try {
-            val uri = android.net.Uri.parse(uriStr)
-            val maxDimension = 600
-            val resolver = context.contentResolver
-            val options = android.graphics.BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-            }
-            resolver.openInputStream(uri)?.use { input ->
-                android.graphics.BitmapFactory.decodeStream(input, null, options)
-            }
-            var inSampleSize = 1
-            val srcWidth = options.outWidth
-            val srcHeight = options.outHeight
-            if (srcWidth > maxDimension || srcHeight > maxDimension) {
-                val halfWidth = srcWidth / 2
-                val halfHeight = srcHeight / 2
-                while ((halfWidth / inSampleSize) >= maxDimension && (halfHeight / inSampleSize) >= maxDimension) {
-                    inSampleSize *= 2
-                }
-            }
-            val decodeOptions = android.graphics.BitmapFactory.Options().apply {
-                this.inSampleSize = inSampleSize
-            }
-            val bitmap = resolver.openInputStream(uri)?.use { input ->
-                android.graphics.BitmapFactory.decodeStream(input, null, decodeOptions)
-            } ?: return ""
-            val scaledBitmap = if (bitmap.width > maxDimension || bitmap.height > maxDimension) {
-                val scale = maxDimension.toFloat() / maxOf(bitmap.width, bitmap.height)
-                android.graphics.Bitmap.createScaledBitmap(
-                    bitmap,
-                    (bitmap.width * scale).toInt(),
-                    (bitmap.height * scale).toInt(),
-                    true
-                )
-            } else bitmap
-            val baos = java.io.ByteArrayOutputStream()
-            scaledBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, baos)
-            val baosBytes = baos.toByteArray()
-            val base64 = android.util.Base64.encodeToString(baosBytes, android.util.Base64.NO_WRAP)
-            "data:image/jpeg;base64,$base64"
-        } catch (e: Exception) {
-            android.util.Log.e("FirebasePropertyRepo", "Base64 fallback failed for $uriStr: ${e.message}", e)
-            ""
-        }
-    }
-
     override suspend fun addProperty(property: Property): Result<Unit> {
         return try {
-            val uploadedImages = property.images.mapIndexed { index, img ->
-                if (img.startsWith("content://") || img.startsWith("file:/") || !img.startsWith("http")) {
-                    try {
-                        // Upload to Firebase Storage: properties/{propertyId}/{index}.jpg
-                        uploadImageToStorage(img, "properties/${property.id}/$index.jpg")
-                    } catch (e: Exception) {
-                        android.util.Log.e("FirebasePropertyRepo", "Firebase Storage upload failed: ${e.message}. Attempting Base64 fallback.", e)
-                        val base64 = getBase64ImageFallback(img)
-                        if (base64.isNotEmpty()) {
-                            base64
-                        } else {
-                            getFallbackStockImage(property.category, index)
-                        }
-                    }
-                } else {
-                    img // already remote HTTPS URL
-                }
+            val isLocalUri: (String) -> Boolean = { img ->
+                img.startsWith("content://") || img.startsWith("file:/")
             }
-            val propertyWithUrls = property.copy(images = uploadedImages)
-            val dto = PropertyDto.fromDomain(propertyWithUrls)
-            // Firestore is the source of truth; only update the cache after the write succeeds.
+            // Preserve existing HTTPS URLs and any legacy Base64 data URIs untouched.
+            val existingRemoteImages = property.images.filterNot(isLocalUri)
+            val localImages = property.images.filter(isLocalUri)
+
+            // Worker /media/upload-url requires the Firestore property document to exist
+            // and be owned by the caller before issuing a signed Supabase upload URL.
+            val initialProperty = property.copy(images = existingRemoteImages)
+            val dto = PropertyDto.fromDomain(initialProperty)
             firestore.collection("properties").document(property.id).set(dto).await()
+
+            val uploadedUrls = mutableListOf<String>()
+            for (localUri in localImages) {
+                val publicUrl = mediaUploader.uploadPropertyPhoto(property.id, localUri)
+                uploadedUrls.add(publicUrl)
+            }
+
+            val finalImages = existingRemoteImages + uploadedUrls
+            val propertyWithUrls = property.copy(images = finalImages)
             cacheProperty(propertyWithUrls.id, propertyWithUrls)
             Result.success(Unit)
         } catch (e: Exception) {
@@ -386,7 +311,7 @@ class FirebasePropertyRepository @Inject constructor(
                 }
             }
         awaitClose { subscription.remove() }
-    }
+    }.flowOn(ioDispatcher)
 
     override suspend fun deleteProperty(id: String): Result<Unit> {
         return try {
@@ -400,17 +325,21 @@ class FirebasePropertyRepository @Inject constructor(
 
     override suspend fun updateProperty(property: Property): Result<Unit> {
         return try {
-            val updates = mapOf<String, Any?>(
+            val updates = mutableMapOf<String, Any?>(
                 "title" to property.title,
                 "location" to property.location,
                 "district" to property.district,
-                "pricePerMonth" to property.pricePerMonth,
                 "description" to property.description,
                 "bedrooms" to property.bedrooms,
                 "bathrooms" to property.bathrooms,
                 "areaM2" to property.areaM2,
                 "category" to property.category.name
             )
+            // Paid listings must adjust pricePerMonth through the Worker so the 3%
+            // upgrade fee or decrease refund is always computed server-side.
+            if (property.listingPaymentStatus != "PAID") {
+                updates["pricePerMonth"] = property.pricePerMonth
+            }
             firestore.collection("properties").document(property.id).update(updates).await()
             cacheProperty(property.id, property)
             Result.success(Unit)
