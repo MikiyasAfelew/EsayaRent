@@ -209,7 +209,10 @@ fun HomeScreen(
             }
 
             // ── Property Feed ────────────────────────────────────────────────────
-            items(properties) { property ->
+            items(
+                items = properties,
+                key = { it.id }
+            ) { property ->
                 DiscoveryCard(
                     property = property,
                     onClick = { onPropertyClick(property.id) }
