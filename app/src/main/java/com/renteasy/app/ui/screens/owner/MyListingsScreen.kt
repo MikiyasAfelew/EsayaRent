@@ -208,6 +208,7 @@ fun EditListingDialog(
     var description by remember { mutableStateOf(property.description) }
     var bedrooms by remember { mutableStateOf(property.bedrooms.toString()) }
     var bathrooms by remember { mutableStateOf(property.bathrooms.toString()) }
+    val canSave = title.isNotBlank() && location.isNotBlank() && price.isNotBlank()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -278,6 +279,13 @@ fun EditListingDialog(
                     modifier = Modifier.fillMaxWidth().height(120.dp),
                     shape = RoundedCornerShape(12.dp)
                 )
+                if (!canSave) {
+                    Text(
+                        "Title, location and price are required to save.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         },
         confirmButton = {
@@ -293,7 +301,7 @@ fun EditListingDialog(
                     )
                     onSave(updated)
                 },
-                enabled = title.isNotBlank() && location.isNotBlank() && price.isNotBlank(),
+                enabled = canSave,
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Rounded.Save, null, modifier = Modifier.size(16.dp))

@@ -251,9 +251,39 @@ fun AddPropertyScreen(
                 }
             }
 
-            // --- Submit Button ---
+            // --- Submit Button & One-Time 3% Fee Preview ---
             item {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            "One-time Listing Fee (3%)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (uiState.listingFeePreviewEtb > 0) {
+                                "${uiState.listingFeePreviewEtb} ETB (paid once via Chapa — not monthly)"
+                            } else {
+                                "Enter a monthly listing price above to calculate your fee."
+                            },
+                            fontSize = 12.sp,
+                            color = if (uiState.listingFeePreviewEtb > 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = { viewModel.submitProperty(onNavigateBack) },
                     modifier = Modifier
@@ -261,12 +291,12 @@ fun AddPropertyScreen(
                         .height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(16.dp),
-                    enabled = !uiState.isLoading
+                    enabled = uiState.canPayAndPublish
                 ) {
                     if (uiState.isLoading) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
                     } else {
-                        Text("Publish Listing", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Save Draft & Continue", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
                 

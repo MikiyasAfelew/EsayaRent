@@ -539,8 +539,10 @@ fun OwnerPropertyCard(property: Property, onClick: () -> Unit) {
 fun PropertyStatusChip(status: PropertyStatus) {
     val (color, bgColor) = when (status) {
         PropertyStatus.APPROVED, PropertyStatus.AVAILABLE -> VerifiedGreen to VerifiedGreen.copy(alpha = 0.1f)
-        PropertyStatus.PENDING, PropertyStatus.RESERVED -> Color(0xFFFFC107) to Color(0xFFFFC107).copy(alpha = 0.1f)
-        PropertyStatus.REJECTED, PropertyStatus.RENTED -> Color.Red to Color.Red.copy(alpha = 0.1f)
+        PropertyStatus.DRAFT -> Color(0xFF64748B) to Color(0xFF64748B).copy(alpha = 0.12f)
+        PropertyStatus.PENDING, PropertyStatus.PENDING_REVIEW, PropertyStatus.RESERVED -> Color(0xFFFFC107) to Color(0xFFFFC107).copy(alpha = 0.1f)
+        PropertyStatus.CHANGES_REQUESTED -> Color(0xFFF97316) to Color(0xFFF97316).copy(alpha = 0.12f)
+        PropertyStatus.REJECTED, PropertyStatus.CANCELLED, PropertyStatus.RENTED -> Color.Red to Color.Red.copy(alpha = 0.1f)
     }
     Surface(
         color = bgColor,

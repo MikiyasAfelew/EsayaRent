@@ -2,6 +2,7 @@ package com.renteasy.app.ui.screens.owner
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.renteasy.app.data.repository.WorkerListingPaymentRepository
 import com.renteasy.app.domain.model.*
 import com.renteasy.app.domain.repository.PropertyRepository
 import com.renteasy.app.domain.repository.AuthRepository
@@ -16,7 +17,8 @@ import javax.inject.Inject
 @HiltViewModel
 class AddPropertyViewModel @Inject constructor(
     private val propertyRepository: PropertyRepository,
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val listingPaymentRepository: WorkerListingPaymentRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<AddPropertyUiState>(AddPropertyUiState())
@@ -111,6 +113,13 @@ class AddPropertyViewModel @Inject constructor(
 
         viewModelScope.launch {
             val state = _uiState.value
+            val parsedPrice = state.price.toIntOrNull() ?: 0
+            if (parsedPrice <= 0) {
+                _uiState.value = state.copy(
+                    error = "Enter a valid monthly listing price before submitting."
+                )
+                return@launch
+            }
             _uiState.value = state.copy(isLoading = true, error = null)
 
             val location = resolveLocation(state)
@@ -119,9 +128,11 @@ class AddPropertyViewModel @Inject constructor(
                 title = state.title,
                 location = state.location,
                 district = state.district,
-                pricePerMonth = state.price.toIntOrNull() ?: 0,
+                pricePerMonth = parsedPrice,
                 isVerified = false,
-                status = PropertyStatus.PENDING,
+                status = PropertyStatus.DRAFT,
+                listingPaymentStatus = "UNPAID",
+                listingFeePaidTotal = 0,
                 images = state.images.ifEmpty { listOf("https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800") },
                 category = state.category,
                 bedrooms = state.bedrooms,
@@ -149,6 +160,28 @@ class AddPropertyViewModel @Inject constructor(
                     error = result.exceptionOrNull()?.message,
                     isLoading = false
                 )
+            }
+        }
+    }
+
+    /** Creates the one-time 3% Chapa checkout session for a saved DRAFT listing. */
+    fun startListingPayment(
+        propertyId: String,
+        onCheckoutReady: (txRef: String, checkoutUrl: String, feeAmount: Int) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = listingPaymentRepository.createInitialPaymentIntent(propertyId)
+            result.onSuccess { dto ->
+                val txRef = dto.txRef
+                val url = dto.checkoutUrl
+                if (txRef != null && url != null) {
+                    onCheckoutReady(txRef, url, dto.amount ?: 0)
+                } else {
+                    onError("Invalid payment response from server.")
+                }
+            }.onFailure { err ->
+                onError(err.message ?: "Unable to start listing payment.")
             }
         }
     }
@@ -198,4 +231,17 @@ data class AddPropertyUiState(
     val locationError: String? = null,
     val isLoading: Boolean = false,
     val error: String? = null
-)
+) {
+    /** Preview of the one-time 3% listing fee; Worker computes the authoritative amount. */
+    val listingFeePreviewEtb: Int
+        get() {
+            val parsed = price.toIntOrNull() ?: return 0
+            if (parsed <= 0) return 0
+            return kotlin.math.ceil(parsed * WorkerListingPaymentRepository.LISTING_FEE_RATE)
+                .toInt()
+                .coerceAtLeast(1)
+        }
+
+    val canPayAndPublish: Boolean
+        get() = (price.toIntOrNull() ?: 0) > 0 && !isLoading
+}

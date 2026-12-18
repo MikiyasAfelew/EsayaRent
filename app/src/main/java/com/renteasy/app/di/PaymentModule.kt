@@ -2,6 +2,8 @@ package com.renteasy.app.di
 
 import com.google.gson.Gson
 import com.renteasy.app.BuildConfig
+import com.renteasy.app.data.api.ListingPaymentApi
+import com.renteasy.app.data.api.MediaApi
 import com.renteasy.app.data.api.PaymentApi
 import com.renteasy.app.data.api.ReviewApi
 import com.renteasy.app.domain.model.PaymentPollingConfig
@@ -54,4 +56,13 @@ object PaymentModule {
     @Provides
     @Singleton
     fun provideReviewApi(retrofit: Retrofit): ReviewApi = retrofit.create(ReviewApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideMediaApi(retrofit: Retrofit): MediaApi = retrofit.create(MediaApi::class.java)
+
+    @Provides
+    @Singleton
+    fun provideListingPaymentApi(retrofit: Retrofit): ListingPaymentApi =
+        retrofit.create(ListingPaymentApi::class.java)
 }
