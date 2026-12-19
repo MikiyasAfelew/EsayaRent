@@ -53,7 +53,21 @@ class AddPropertyViewModel @Inject constructor(
     fun updateBedrooms(count: Int) { _uiState.value = _uiState.value.copy(bedrooms = count) }
     fun updateBathrooms(count: Int) { _uiState.value = _uiState.value.copy(bathrooms = count) }
     fun updateArea(area: String) { _uiState.value = _uiState.value.copy(areaM2 = area) }
-    fun addImage(url: String) { _uiState.value = _uiState.value.copy(images = _uiState.value.images + url) }
+    fun addImage(url: String) {
+        addImages(listOf(url))
+    }
+
+    fun addImages(urls: List<String>) {
+        val current = _uiState.value.images
+        val remaining = MAX_IMAGES - current.size
+        if (remaining <= 0 || urls.isEmpty()) return
+        val toAdd = urls.take(remaining)
+        _uiState.value = _uiState.value.copy(images = current + toAdd)
+    }
+
+    fun removeImage(url: String) {
+        _uiState.value = _uiState.value.copy(images = _uiState.value.images - url)
+    }
 
     /** Stores a map tap or device-located pin after validating the Addis Ababa bounds. */
     fun updateCoordinates(
@@ -211,6 +225,10 @@ class AddPropertyViewModel @Inject constructor(
             precision = LocationPrecision.APPROXIMATE,
             isApproximate = true
         )
+    }
+
+    companion object {
+        const val MAX_IMAGES = 4
     }
 }
 

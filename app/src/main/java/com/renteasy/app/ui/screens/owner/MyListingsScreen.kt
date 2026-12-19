@@ -24,6 +24,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.renteasy.app.domain.model.Property
+import com.renteasy.app.ui.screens.owner.payment.ListingPaymentPhase
+import com.renteasy.app.ui.screens.owner.payment.ListingPaymentStatusCard
+import com.renteasy.app.ui.screens.owner.payment.ListingPaymentViewModel
+import com.renteasy.app.ui.screens.owner.payment.PayListingFeeButton
+import com.renteasy.app.ui.screens.owner.payment.rememberListingCheckoutOpener
 import com.renteasy.app.domain.model.PropertyStatus
 import com.renteasy.app.ui.theme.*
 
@@ -32,9 +37,11 @@ import com.renteasy.app.ui.theme.*
 fun MyListingsScreen(
     onNavigateBack: () -> Unit,
     onAddProperty: () -> Unit,
-    viewModel: OwnerDashboardViewModel = hiltViewModel()
+    viewModel: OwnerDashboardViewModel = hiltViewModel(),
+    paymentViewModel: ListingPaymentViewModel = hiltViewModel()
 ) {
     val properties by viewModel.ownerProperties.collectAsState()
+    val paymentState by paymentViewModel.state.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("All", "Approved", "Pending")
 
@@ -44,10 +51,22 @@ fun MyListingsScreen(
     var snackMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val openCheckout = rememberListingCheckoutOpener { message ->
+        snackMessage = message
+        paymentViewModel.reportCheckoutFailure(message)
+    }
+
     LaunchedEffect(snackMessage) {
         snackMessage?.let {
             snackbarHostState.showSnackbar(it)
             snackMessage = null
+        }
+    }
+
+    LaunchedEffect(paymentState.message) {
+        paymentState.message?.let {
+            snackMessage = it
+            paymentViewModel.consumeMessage()
         }
     }
 
@@ -134,12 +153,24 @@ fun MyListingsScreen(
                 contentPadding = PaddingValues(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                if (paymentState.phase != ListingPaymentPhase.IDLE) {
+                    item {
+                        ListingPaymentStatusCard(
+                            state = paymentState,
+                            onRetry = { paymentViewModel.retry(openCheckout) }
+                        )
+                    }
+                }
+
                 items(filteredProperties, key = { it.id }) { property ->
                     ListingCard(
                         property = property,
-                        onApprove = { viewModel.approveProperty(it) },
-                        onEdit = { propertyToEdit = it },
-                        onDelete = { propertyToDelete = it }
+                        onPay = { selected -> paymentViewModel.pay(selected.id, openCheckout) },
+                        isPaymentBusy = paymentState.isBusyFor(property.id),
+                        isPaymentDone = paymentState.phase == ListingPaymentPhase.SUCCESS &&
+                            paymentState.propertyId == property.id,
+                        onEdit = { selected -> propertyToEdit = selected },
+                        onDelete = { selected -> propertyToDelete = selected }
                     )
                 }
             }
@@ -319,7 +350,9 @@ fun EditListingDialog(
 @Composable
 fun ListingCard(
     property: Property,
-    onApprove: (String) -> Unit,
+    onPay: (Property) -> Unit,
+    isPaymentBusy: Boolean,
+    isPaymentDone: Boolean,
     onEdit: (Property) -> Unit,
     onDelete: (Property) -> Unit
 ) {
@@ -377,6 +410,8 @@ fun ListingCard(
                         Text(property.status.name, style = MaterialTheme.typography.labelSmall, color = statusColor)
                     }
                 }
+                Spacer(Modifier.width(6.dp))
+                ListingPaymentBadge(property.listingPaymentStatus, property.listingFeePaidTotal)
             }
 
             Spacer(Modifier.height(8.dp))
@@ -398,6 +433,11 @@ fun ListingCard(
                 Text("${property.bedrooms} bed · ${property.bathrooms} bath", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
+            property.adminComment?.takeIf { it.isNotBlank() }?.let { comment ->
+                Spacer(Modifier.height(8.dp))
+                AdminCommentBanner(comment)
+            }
+
             Spacer(Modifier.height(16.dp))
 
             // ─── Action Row ───────────────────────────────────────────────
@@ -417,18 +457,15 @@ fun ListingCard(
                     Text("Edit", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
 
-                // Approve / Status Button
-                if (property.status == PropertyStatus.PENDING) {
-                    Button(
-                        onClick = { onApprove(property.id) },
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = VerifiedGreen),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Approve", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
+                // Listing fee is the only owner-side publish action; approval belongs to admin.
+                val isFeePaid = isPaymentDone ||
+                    property.listingPaymentStatus.equals("PAID", ignoreCase = true)
+                if (!isFeePaid && property.status != PropertyStatus.CANCELLED) {
+                    PayListingFeeButton(
+                        isBusy = isPaymentBusy,
+                        onClick = { onPay(property) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 // Delete Button
