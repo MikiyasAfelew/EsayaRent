@@ -3,10 +3,16 @@ import {
   handleAdminDocuments,
   handleAdminProperties,
   handleAdminPropertyDecision,
+  handleAdminPropertyReview,
   handleAdminVerificationDecision,
   handleAdminVerifications,
+  handleAdminUserStatus,
+  handleAdminUsers,
+  handleAdminSendMessage,
+  handleAdminMessages,
+  handleMyMessages,
+  renderAdminPage,
 } from "./admin";
-import { renderAdminPage } from "./adminPage";
 import { authenticate } from "./auth";
 import {
   ValidationError,
@@ -21,7 +27,9 @@ import {
   handleVerificationFinalize,
   handleVerificationUploadUrl,
 } from "./media";
-import { handleAdminPropertyReview } from "./adminListingReview";
+// admin handlers are imported from ./admin
+import { handleBookingStatus } from "./bookingStatus";
+import { handleMigrateBase64 } from "./migration";
 import { handleCreateBookingRequest } from "./freeBookings";
 import {
   handleCancelListing,
@@ -83,16 +91,22 @@ function notFoundResponse(requestId: string): Response {
   );
 }
 
-function methodNotAllowedResponse(requestId: string, method: Route["method"]): Response {
+function methodNotAllowedResponse(requestId: string, methods: Route["method"][]): Response {
+  const unique = Array.from(new Set(methods));
+  const allow = unique.join(", ");
+  const message =
+    unique.length === 1
+      ? `Use ${unique[0]} for this endpoint.`
+      : `Method not allowed. Use ${allow} for this endpoint.`;
   const response = jsonResponse(
     failureEnvelope({
       code: "VALIDATION_ERROR",
-      message: `Use ${method} for this endpoint.`,
+      message,
     }),
     405,
     requestId,
   );
-  response.headers.set("allow", method);
+  response.headers.set("allow", allow);
   return response;
 }
 
@@ -156,6 +170,32 @@ function buildRoutes(request: Request, env: Env): Route[] {
           params[0] ?? "",
           request,
         ),
+    },
+    {
+      method: "GET",
+      pattern: /^\/admin\/users$/,
+      handle: (_params, auth) => handleAdminUsers(auth as AuthContext, env, request),
+    },
+    {
+      method: "POST",
+      pattern: /^\/admin\/users\/([^/]+)\/status$/,
+      handle: (params, auth) =>
+        handleAdminUserStatus(auth as AuthContext, env, params[0] ?? "", request),
+    },
+    {
+      method: "POST",
+      pattern: /^\/admin\/messages$/,
+      handle: (_params, auth) => handleAdminSendMessage(auth as AuthContext, env, request),
+    },
+    {
+      method: "GET",
+      pattern: /^\/admin\/messages$/,
+      handle: (_params, auth) => handleAdminMessages(auth as AuthContext, env, request),
+    },
+    {
+      method: "GET",
+      pattern: /^\/my\/messages$/,
+      handle: (_params, auth) => handleMyMessages(auth as AuthContext, env),
     },
     {
       method: "GET",
@@ -270,9 +310,20 @@ function buildRoutes(request: Request, env: Env): Route[] {
     },
     {
       method: "POST",
+      pattern: /^\/admin\/migrate\/base64$/,
+      handle: (_params, auth) => handleMigrateBase64(request, auth as AuthContext, env),
+    },
+    {
+      method: "POST",
       pattern: /^\/bookings\/request$/,
       handle: (_params, auth) =>
         handleCreateBookingRequest(request, auth as AuthContext, env),
+    },
+    {
+      method: "POST",
+      pattern: /^\/bookings\/([^/]+)\/status$/,
+      handle: (params, auth) =>
+        handleBookingStatus(request, auth as AuthContext, env, params[0] ?? ""),
     },
     {
       method: "POST",
@@ -297,11 +348,13 @@ async function routeRequest(request: Request, env: Env, requestId: string): Prom
     throw new ValidationError("Invalid request URL.");
   }
 
+  const allowedMethods: Route["method"][] = [];
   for (const route of buildRoutes(request, env)) {
     const match = route.pattern.exec(pathname);
     if (!match) continue;
     if (request.method !== route.method) {
-      return methodNotAllowedResponse(requestId, route.method);
+      allowedMethods.push(route.method);
+      continue;
     }
     const auth = route.publicRoute ? undefined : await authenticate(request, env);
     return await route.handle(
@@ -310,6 +363,9 @@ async function routeRequest(request: Request, env: Env, requestId: string): Prom
     );
   }
 
+  if (allowedMethods.length > 0) {
+    return methodNotAllowedResponse(requestId, allowedMethods);
+  }
   return notFoundResponse(requestId);
 }
 
