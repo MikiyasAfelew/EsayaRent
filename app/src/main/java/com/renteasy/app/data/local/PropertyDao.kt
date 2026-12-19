@@ -1,9 +1,10 @@
 package com.renteasy.app.data.local
 
 import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
-import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -18,10 +19,10 @@ interface PropertyDao {
     @Query("SELECT * FROM properties WHERE id = :id")
     suspend fun getById(id: String): PropertyEntity?
 
-    @Upsert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(property: PropertyEntity)
 
-    @Upsert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(properties: List<PropertyEntity>)
 
     @Query("DELETE FROM properties WHERE id NOT IN (:ids)")
