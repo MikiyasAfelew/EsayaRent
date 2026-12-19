@@ -69,7 +69,8 @@ service cloud.firestore {
                           'ownerId', 'averageRating', 'reviewCount', 'adminComment',
                           'listingPaymentStatus', 'listingFeePaidTotal', 'paidForPrice',
                           'listingFeeTxRef', 'listingFeePaidAt'])
-            && (resource.data.listingPaymentStatus != 'PAID'
+            && (!('listingPaymentStatus' in resource.data)
+                || resource.data.listingPaymentStatus != 'PAID'
                 || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['pricePerMonth'])));
       allow delete: if isAdmin()
         || (signedIn()
