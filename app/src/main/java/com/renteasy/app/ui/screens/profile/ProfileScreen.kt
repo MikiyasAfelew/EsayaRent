@@ -47,6 +47,7 @@ fun ProfileScreen(
     onNavigateToPriceAlerts: () -> Unit = {},
     onNavigateToBookings: () -> Unit = {},
     onNavigateToAboutSupport: () -> Unit = {},
+    onNavigateToMessages: () -> Unit = {},
     viewModel: AuthViewModel = hiltViewModel(),
     bookingsViewModel: com.renteasy.app.ui.screens.bookings.MyBookingsViewModel = hiltViewModel(),
     ownerViewModel: com.renteasy.app.ui.screens.owner.OwnerDashboardViewModel = hiltViewModel()
@@ -61,23 +62,9 @@ fun ProfileScreen(
     val ownerEarnings by ownerViewModel.totalEarnings.collectAsState()
     val ownerOccupancy by ownerViewModel.occupancyRate.collectAsState()
 
-    // Compute the image model: ByteArray for base64 avatars, String for https URLs, null for letter fallback
-    // Explicitly typed as Any? so Kotlin uses Any.equals() at the null-check site
-    val avatarImageModel: Any? = remember(currentUser?.avatarUrl) {
-        val url = currentUser?.avatarUrl
-        when {
-            url.isNullOrBlank() -> null           // show letter avatar
-            url.startsWith("data:image") -> {     // base64 encoded — convert to ByteArray for Coil
-                try {
-                    val base64Part = url.substringAfter("base64,")
-                    android.util.Base64.decode(base64Part, android.util.Base64.DEFAULT)
-                } catch (e: Exception) {
-                    null                           // decode failed — fall back to letter avatar
-                }
-            }
-            else -> url                            // normal https:// URL
-        }
-    }
+    // Supabase URLs and legacy Base64 data URIs are both handled asynchronously by Coil.
+    // Keep the model as String?; do not decode image bytes during composition.
+    val avatarImageModel: String? = currentUser?.avatarUrl?.takeIf { it.isNotBlank() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -291,6 +278,11 @@ fun ProfileScreen(
                             )
                         }
                     }
+                )
+                MenuRow(
+                    icon = Icons.Rounded.MarkEmailUnread,
+                    label = "Messages",
+                    onClick = onNavigateToMessages
                 )
                 MenuRow(
                     icon = Icons.AutoMirrored.Outlined.ContactSupport,

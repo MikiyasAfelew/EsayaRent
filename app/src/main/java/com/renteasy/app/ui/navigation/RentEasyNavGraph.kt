@@ -256,6 +256,9 @@ fun RentEasyNavGraph(
                 },
                 onNavigateToAboutSupport = {
                     navController.navigate(Screen.AboutSupport.route)
+                },
+                onNavigateToMessages = {
+                    navController.navigate(Screen.Messages.route)
                 }
             )
         }
@@ -284,7 +287,11 @@ fun RentEasyNavGraph(
             PropertyDetailScreen(
                 propertyId = propertyId,
                 onBack = { navController.popBackStack() },
-                onBookNow = { navController.navigate(Screen.Checkout.createRoute(propertyId)) },
+                onBookNow = {
+                    navController.navigate(Screen.Bookings.route) {
+                        launchSingleTop = true
+                    }
+                },
                 onMessageClick = { ownerId, ownerName, title, price, image ->
                     navController.navigate(Screen.Chat.createRoute(ownerId, ownerName, title, price, image))
                 },
@@ -427,6 +434,12 @@ fun RentEasyNavGraph(
 
         composable(Screen.AboutSupport.route) {
             com.renteasy.app.ui.screens.profile.AboutSupportScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.Messages.route) {
+            com.renteasy.app.ui.screens.messages.MessagesScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
