@@ -43,12 +43,16 @@ class OwnerDashboardViewModel @Inject constructor(
         .map { list -> list.filter { it.status == BookingStatus.PENDING } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val acceptedBookings: StateFlow<List<Booking>> = ownerBookings
+        .map { list -> list.filter { it.status == BookingStatus.CONFIRMED } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val totalEarnings: StateFlow<Int> = ownerBookings
         .map { bookings ->
             val gross = bookings.filter { it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.COMPLETED }
                 .sumOf { it.totalPrice }
-            // Deduct 5% RentEasy system cut — owner receives 95%
-            (gross * 0.95).toInt()
+            // Deduct 3% RentEasy system cut — owner receives 97%
+            (gross * 0.97).toInt()
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
@@ -61,39 +65,61 @@ class OwnerDashboardViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val occupancyRate: StateFlow<Int> = combine(ownerProperties, ownerBookings) { properties, bookings ->
-        val approvedProps = properties.filter { it.status == PropertyStatus.APPROVED }
-        if (approvedProps.isEmpty()) 0
+        val listedProps = properties.filter {
+            it.status == PropertyStatus.APPROVED ||
+                it.status == PropertyStatus.AVAILABLE ||
+                it.status == PropertyStatus.RESERVED ||
+                it.status == PropertyStatus.RENTED
+        }
+        if (listedProps.isEmpty()) 0
         else {
-            val activeBookedPropIds = bookings.filter { it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.COMPLETED }
+            val activeBookedPropIds = bookings
+                .filter { it.status == BookingStatus.COMPLETED }
                 .map { it.propertyId }
                 .toSet()
-            val occupiedCount = approvedProps.count { it.id in activeBookedPropIds }
-            (occupiedCount * 100) / approvedProps.size
+            val occupiedCount = listedProps.count {
+                it.status == PropertyStatus.RESERVED ||
+                    it.status == PropertyStatus.RENTED ||
+                    it.id in activeBookedPropIds
+            }
+            (occupiedCount * 100) / listedProps.size
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
-    /** Owner acceptance changes booking status only; payment confirmation belongs to the Worker. */
+    private val _busyBookingId = MutableStateFlow<String?>(null)
+    val busyBookingId: StateFlow<String?> = _busyBookingId.asStateFlow()
+
+    private val _actionMessage = MutableStateFlow<String?>(null)
+    val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    fun consumeActionMessage() {
+        _actionMessage.value = null
+    }
+
+    /** Step 1: accept request (in progress); property stays visible until reserved. */
     fun acceptBooking(bookingId: String) {
-        viewModelScope.launch {
-            bookingRepository.updateBookingStatus(
-                id = bookingId,
-                status = BookingStatus.CONFIRMED
-            )
-        }
+        updateBooking(bookingId, BookingStatus.CONFIRMED, "Booking accepted — now in progress.")
+    }
+
+    /** Step 2: once the renter takes the home, mark it reserved and hide it from renters. */
+    fun markBookingReserved(bookingId: String) {
+        updateBooking(bookingId, BookingStatus.COMPLETED, "Home marked as reserved and hidden from renters.")
     }
 
     fun rejectBooking(bookingId: String) {
-        viewModelScope.launch {
-            bookingRepository.updateBookingStatus(
-                id = bookingId,
-                status = BookingStatus.CANCELLED
-            )
-        }
+        updateBooking(bookingId, BookingStatus.CANCELLED, "Booking request declined.")
     }
 
-    fun approveProperty(propertyId: String) {
+    private fun updateBooking(bookingId: String, status: BookingStatus, successMessage: String) {
+        if (_busyBookingId.value != null) return
         viewModelScope.launch {
-            propertyRepository.updatePropertyStatus(propertyId, PropertyStatus.APPROVED)
+            _busyBookingId.value = bookingId
+            val result = bookingRepository.updateBookingStatus(id = bookingId, status = status)
+            _busyBookingId.value = null
+            _actionMessage.value = result.fold(
+                onSuccess = { successMessage },
+                onFailure = { it.message ?: "Could not update booking request." }
+            )
         }
     }
 
