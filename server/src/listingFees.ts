@@ -1,10 +1,3 @@
-/**
- * Pure fee & refund calculation helpers for the one-time 3% owner listing fee.
- *
- * All money values on the wire to Android are whole ETB amounts.
- * Chapa API v2 expects integer cents, so conversion happens only at that boundary.
- */
-
 export const LISTING_FEE_RATE = 0.03;
 export const CHAPA_AMOUNT_MULTIPLIER = 100;
 export const CURRENCY = "ETB";
@@ -25,7 +18,6 @@ export interface FeeAdjustmentPlan {
   amountCents: number;
 }
 
-/** One-time 3% fee for an initial listing price (whole ETB, rounded up). */
 export function computeInitialListingFee(pricePerMonth: number): {
   amountEtb: number;
   amountCents: number;
@@ -40,12 +32,7 @@ export function computeInitialListingFee(pricePerMonth: number): {
   };
 }
 
-/**
- * Computes the fee delta when an owner edits a paid listing's `pricePerMonth`:
- * - Increase → charge 3% of the added amount (rounded up to whole ETB)
- * - Decrease → refund 3% of the reduced amount (rounded down, capped at paid balance)
- * - Equal    → no payment or refund
- */
+
 export function computePriceAdjustment(
   paidForPrice: number,
   newPrice: number,
@@ -82,7 +69,6 @@ export function computePriceAdjustment(
   };
 }
 
-/** Computes the remaining refundable balance when an owner cancels a listing. */
 export function computeCancellationRefund(listingFeePaidTotal: number): number {
   if (!Number.isFinite(listingFeePaidTotal) || listingFeePaidTotal <= 0) return 0;
   return Math.trunc(listingFeePaidTotal);

@@ -51,10 +51,6 @@ async function requireOwnedProperty(
   return property;
 }
 
-/**
- * POST /listings/:propertyId/cancel — cancels an owner's listing and records
- * a refund for the remaining paid listing fee balance.
- */
 export async function handleCancelListing(
   _request: Request,
   auth: AuthContext,
@@ -120,10 +116,7 @@ export async function handleCancelListing(
   }
 }
 
-/**
- * POST /listings/:propertyId/resubmit — owner resubmits a CHANGES_REQUESTED
- * listing after fixing admin's requested adjustments (no extra fee).
- */
+
 export async function handleResubmitListing(
   _request: Request,
   auth: AuthContext,

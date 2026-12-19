@@ -2,7 +2,7 @@ import {
   createHostedCheckout,
   createIdempotencyKey,
   createMerchantReference,
-  isSuccessfulPayment,
+  getPaymentMismatchReason,
   verifyPayment,
 } from "./chapa";
 import {
@@ -87,10 +87,7 @@ async function requireOwnedProperty(
   return property;
 }
 
-/**
- * POST /listings/payment/intent — starts the one-time 3% Chapa checkout
- * for an owner's unpaid DRAFT property.
- */
+
 export async function handleListingPaymentIntent(
   request: Request,
   auth: AuthContext,
@@ -175,12 +172,7 @@ export async function handleListingPaymentIntent(
   }
 }
 
-/**
- * POST /listings/:propertyId/price-adjustment — edits a property's `pricePerMonth`:
- * - Unpaid DRAFT: updates price directly (fee will be calculated when paying).
- * - Paid + price UP: opens Chapa checkout for the 3% delta only.
- * - Paid + price DOWN: calculates 3% refund and records it in the ledger.
- */
+
 export async function handleListingPriceAdjustment(
   request: Request,
   auth: AuthContext,
@@ -329,10 +321,109 @@ export async function handleListingPriceAdjustment(
   }
 }
 
+
+export interface ListingPaymentState {
+  txRef: string;
+  propertyId: string;
+  status: string;
+  type?: string;
+  amount: number;
+  currency: string;
+  rawStatus?: string;
+  mismatchReason?: string;
+}
+
 /**
- * GET /listings/payment/:txRef — verifies a Chapa listing fee or price-upgrade
- * payment and applies it atomically to Firestore.
+ * Re-verifies a listing fee with Chapa and applies the trusted Firestore patches.
+ * Shared by the owner poll route and the Chapa webhook so both paths behave identically.
  */
+export async function verifyAndApplyListingPayment(
+  firestore: ReturnType<typeof createFirestoreClient>,
+  env: Env,
+  txRefParam: string,
+  existingLedger?: FirestoreDocument | null,
+): Promise<ListingPaymentState> {
+  const txRef = requireDocumentId(txRefParam, "txRef");
+  const ledger = existingLedger ?? await firestore.getDocument(`listing_payments/${txRef}`);
+  if (!ledger) throw new NotFoundError("Listing payment not found.");
+
+  const propertyId = requireDocumentId(ledger.propertyId, "propertyId");
+  const amountEtb = nonNegativeInt(ledger.amount);
+  const type = typeof ledger.type === "string" ? ledger.type : undefined;
+  const base = { txRef, propertyId, type, amount: amountEtb, currency: CURRENCY };
+
+  if (ledger.status === "PAID" || ledger.status === "REFUNDED") {
+    return { ...base, status: ledger.status === "PAID" ? "PAID" : "REFUNDED" };
+  }
+
+  const chapaRef =
+    typeof ledger.chapaReference === "string" && ledger.chapaReference.length > 0
+      ? ledger.chapaReference
+      : txRef;
+  const verification = await verifyPayment(env, chapaRef);
+  const amountCents = nonNegativeInt(ledger.amountCents) || amountEtb * 100;
+  const mismatchReason = getPaymentMismatchReason(verification, {
+    amountCents,
+    currency: CURRENCY,
+    merchantReference: verification.merchantReference ? txRef : undefined,
+  });
+
+  if (mismatchReason !== null) {
+    console.warn("listing_payment_verify_mismatch", {
+      txRef,
+      chapaRef,
+      mismatchReason,
+      rawStatus: verification.status ?? "PENDING",
+      expectedAmountCents: amountCents,
+      actualAmount: verification.amount ?? null,
+      serviceFee: verification.serviceFee ?? null,
+      expectedCurrency: CURRENCY,
+      actualCurrency: verification.currency ?? null,
+      actualMerchantRef: verification.merchantReference ?? null,
+    });
+    return {
+      ...base,
+      status: "PENDING",
+      rawStatus: verification.status ?? "PENDING",
+      mismatchReason,
+    };
+  }
+
+  const property = await firestore.getDocument(`properties/${propertyId}`);
+  if (!property) throw new NotFoundError("Property not found.");
+  const now = Date.now();
+  const targetPrice = nonNegativeInt(ledger.targetPrice);
+  const previousTotal = nonNegativeInt(property.listingFeePaidTotal);
+  const isUpgrade = ledger.type === "PRICE_UPGRADE";
+
+  const propertyPatch: FirestoreDocument = isUpgrade
+    ? {
+        pricePerMonth: targetPrice,
+        paidForPrice: targetPrice,
+        listingFeePaidTotal: previousTotal + amountEtb,
+        updatedAt: now,
+      }
+    : {
+        status: "PENDING_REVIEW",
+        listingPaymentStatus: "PAID",
+        paidForPrice: targetPrice || nonNegativeInt(property.pricePerMonth),
+        listingFeePaidTotal: previousTotal + amountEtb,
+        listingFeePaidAt: now,
+        listingFeeTxRef: txRef,
+        updatedAt: now,
+      };
+
+  await firestore.commitPatches([
+    {
+      path: `listing_payments/${txRef}`,
+      data: { status: "PAID", verifiedAt: now, updatedAt: now },
+    },
+    { path: `properties/${propertyId}`, data: propertyPatch },
+  ]);
+
+  return { ...base, status: "PAID" };
+}
+
 export async function handleGetListingPayment(
   _request: Request,
   auth: AuthContext,
@@ -348,89 +439,8 @@ export async function handleGetListingPayment(
       throw new ForbiddenError("You are not authorized to view this payment.");
     }
 
-    const propertyId = requireDocumentId(ledger.propertyId, "propertyId");
-    const amountEtb = nonNegativeInt(ledger.amount);
-    if (ledger.status === "PAID" || ledger.status === "REFUNDED") {
-      return jsonResponse(
-        successEnvelope({
-          txRef,
-          propertyId,
-          status: ledger.status,
-          type: ledger.type,
-          amount: amountEtb,
-          currency: CURRENCY,
-        }),
-      );
-    }
-
-    const chapaRef =
-      typeof ledger.chapaReference === "string" && ledger.chapaReference.length > 0
-        ? ledger.chapaReference
-        : txRef;
-    const verification = await verifyPayment(env, chapaRef);
-    const amountCents = nonNegativeInt(ledger.amountCents) || amountEtb * 100;
-    const ok = isSuccessfulPayment(verification, {
-      amountCents,
-      currency: CURRENCY,
-      merchantReference: verification.merchantReference ? txRef : undefined,
-    });
-
-    if (!ok) {
-      return jsonResponse(
-        successEnvelope({
-          txRef,
-          propertyId,
-          status: "PENDING",
-          type: ledger.type,
-          amount: amountEtb,
-          currency: CURRENCY,
-          rawStatus: verification.status ?? "PENDING",
-        }),
-      );
-    }
-
-    const property = await firestore.getDocument(`properties/${propertyId}`);
-    if (!property) throw new NotFoundError("Property not found.");
-    const now = Date.now();
-    const targetPrice = nonNegativeInt(ledger.targetPrice);
-    const previousTotal = nonNegativeInt(property.listingFeePaidTotal);
-    const isUpgrade = ledger.type === "PRICE_UPGRADE";
-
-    const propertyPatch: FirestoreDocument = isUpgrade
-      ? {
-          pricePerMonth: targetPrice,
-          paidForPrice: targetPrice,
-          listingFeePaidTotal: previousTotal + amountEtb,
-          updatedAt: now,
-        }
-      : {
-          status: "PENDING_REVIEW",
-          listingPaymentStatus: "PAID",
-          paidForPrice: targetPrice || nonNegativeInt(property.pricePerMonth),
-          listingFeePaidTotal: previousTotal + amountEtb,
-          listingFeePaidAt: now,
-          listingFeeTxRef: txRef,
-          updatedAt: now,
-        };
-
-    await firestore.commitPatches([
-      {
-        path: `listing_payments/${txRef}`,
-        data: { status: "PAID", verifiedAt: now, updatedAt: now },
-      },
-      { path: `properties/${propertyId}`, data: propertyPatch },
-    ]);
-
-    return jsonResponse(
-      successEnvelope({
-        txRef,
-        propertyId,
-        status: "PAID",
-        type: ledger.type,
-        amount: amountEtb,
-        currency: CURRENCY,
-      }),
-    );
+    const state = await verifyAndApplyListingPayment(firestore, env, txRef, ledger);
+    return jsonResponse(successEnvelope(state));
   } catch (error) {
     return errorResponse(error);
   }
