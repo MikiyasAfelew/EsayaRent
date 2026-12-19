@@ -508,7 +508,7 @@ fun ReceiptDialog(
     val startDateStr = dateFormatter.format(Date(booking.startDate))
     val endDateStr = dateFormatter.format(Date(booking.endDate))
     
-    val basePrice = (booking.totalPrice * 0.95).toInt()
+    val basePrice = (booking.totalPrice * 0.97).toInt()
     val serviceFee = booking.totalPrice - basePrice
 
     AlertDialog(
@@ -612,7 +612,7 @@ fun ReceiptDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("RentEasy System Cut (5%)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                    Text("RentEasy System Cut (3%)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                     Text("$serviceFee ETB", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                 }
                 Spacer(Modifier.height(8.dp))
