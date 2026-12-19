@@ -311,23 +311,51 @@ export async function verifyPayment(
   };
 }
 
-/** Fulfillment rule: verified success plus matching amount, currency, and reference. */
-export function isSuccessfulPayment(
+export type PaymentMismatchReason =
+  | "STATUS_NOT_SUCCESS"
+  | "AMOUNT_MISMATCH"
+  | "CURRENCY_MISMATCH"
+  | "REFERENCE_MISMATCH";
+
+/**
+ * Returns the exact verification failure reason, or null if the payment is valid.
+ * Accepts either the exact expected subtotal or expected subtotal + Chapa serviceFee.
+ */
+export function getPaymentMismatchReason(
   verification: ChapaPaymentVerification,
   expected: ExpectedPayment,
-): boolean {
-  if ((verification.status ?? "").toUpperCase() !== "SUCCESS") return false;
-  if (verification.amount !== expected.amountCents) return false;
+): PaymentMismatchReason | null {
+  if ((verification.status ?? "").toUpperCase() !== "SUCCESS") {
+    return "STATUS_NOT_SUCCESS";
+  }
+  const hasFee =
+    typeof verification.serviceFee === "number" &&
+    Number.isFinite(verification.serviceFee) &&
+    verification.serviceFee >= 0;
+  const amountMatches =
+    verification.amount === expected.amountCents ||
+    (hasFee && verification.amount === expected.amountCents + verification.serviceFee!);
+  if (!amountMatches) {
+    return "AMOUNT_MISMATCH";
+  }
   if ((verification.currency ?? "").toUpperCase() !== expected.currency.toUpperCase()) {
-    return false;
+    return "CURRENCY_MISMATCH";
   }
   if (
     expected.merchantReference &&
     verification.merchantReference !== expected.merchantReference
   ) {
-    return false;
+    return "REFERENCE_MISMATCH";
   }
-  return true;
+  return null;
+}
+
+/** Fulfillment rule: verified success plus matching amount, currency, and reference. */
+export function isSuccessfulPayment(
+  verification: ChapaPaymentVerification,
+  expected: ExpectedPayment,
+): boolean {
+  return getPaymentMismatchReason(verification, expected) === null;
 }
 
 function randomHex(byteCount: number): string {

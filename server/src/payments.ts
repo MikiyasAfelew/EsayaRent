@@ -15,16 +15,9 @@ import {
   successEnvelope,
 } from "./errors";
 import { createFirestoreClient } from "./firebase";
+import { verifyAndApplyListingPayment } from "./listingPayments";
 import type { AuthContext, Env, FirestoreDocument } from "./types";
 
-/**
- * Worker-owned payment flow. The Android client only receives references and a
- * checkout URL. It can never write booking, payment, or property state itself.
- *
- * Currency/unit contract:
- * - Internally and on the wire to Android, `amount` is a whole ETB amount.
- * - Chapa API v2 expects integer cents, so we convert only at that boundary.
- */
 
 interface PaymentIntentData {
   txRef: string;
@@ -258,8 +251,7 @@ export async function handlePaymentIntent(
       updatedAt: now,
     };
 
-    // Atomically write the pending booking and txRef mapping before calling Chapa
-    // so the app-killed flow always has a consistent record.
+
     await firestore.commitPatches([
       { path: `bookings/${bookingId}`, data: booking },
       {
@@ -520,7 +512,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 /**
  * POST /webhooks/chapa — public route authenticated by Chapa's HMAC signature.
- * Re-queries Chapa verification before changing any booking state and is idempotent.
+ * Re-queries Chapa verification before changing booking or listing state and is idempotent.
  */
 export async function handleChapaWebhook(request: Request, env: Env): Promise<Response> {
   try {
@@ -549,6 +541,17 @@ export async function handleChapaWebhook(request: Request, env: Env): Promise<Re
     const txRef = requireDocumentId(txRefRaw, "tx_ref");
 
     const firestore = createFirestoreClient(env);
+    const listingLedger = await firestore.getDocument(`listing_payments/${txRef}`);
+    if (listingLedger) {
+      const data = await verifyAndApplyListingPayment(
+        firestore,
+        env,
+        txRef,
+        listingLedger,
+      );
+      return jsonResponse(successEnvelope({ kind: "LISTING", ...data }));
+    }
+
     const mapping = await firestore.getDocument(`paymentRefs/${txRef}`);
     if (!mapping) {
       throw new NotFoundError("Payment reference not found.");
@@ -564,7 +567,7 @@ export async function handleChapaWebhook(request: Request, env: Env): Promise<Re
     }
 
     const data = await verifyAndApplyPayment(firestore, env, txRef, bookingId, booking);
-    return jsonResponse(successEnvelope(data));
+    return jsonResponse(successEnvelope({ kind: "BOOKING", ...data }));
   } catch (error) {
     return errorResponse(error);
   }
