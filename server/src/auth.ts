@@ -205,7 +205,6 @@ export async function verifyFirebaseIdToken(
   };
 }
 
-/** Extracts and verifies the Bearer token from an incoming request. */
 export async function authenticate(request: Request, env: Env): Promise<AuthContext> {
   const authorization = request.headers.get("authorization");
   if (!authorization) {
