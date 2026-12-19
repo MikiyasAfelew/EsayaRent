@@ -2,6 +2,7 @@ package com.renteasy.app.data.image
 
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
 import android.util.Base64
 import coil.ImageLoader
 import coil.decode.DataSource
@@ -73,6 +74,19 @@ class Base64Fetcher(
         override fun create(data: String, options: Options, imageLoader: ImageLoader): Fetcher? {
             if (!data.startsWith("data:image/")) return null
             return Base64Fetcher(data, options)
+        }
+    }
+
+    /**
+     * Coil's built-in StringMapper converts `String` -> `Uri` before fetchers run,
+     * so registering a [Uri] factory is required to catch `data:image/...` URIs.
+     */
+    class UriFactory : Fetcher.Factory<Uri> {
+        override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
+            if (!data.scheme.equals("data", ignoreCase = true)) return null
+            val raw = data.toString()
+            if (!raw.startsWith("data:image/", ignoreCase = true)) return null
+            return Base64Fetcher(raw, options)
         }
     }
 

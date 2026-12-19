@@ -69,6 +69,7 @@ class RentEasyApp : Application(), ImageLoaderFactory {
                     .build()
             }
             .components {
+                add(com.renteasy.app.data.image.Base64Fetcher.UriFactory())
                 add(com.renteasy.app.data.image.Base64Fetcher.Factory())
             }
             .respectCacheHeaders(false) // ignore server no-cache headers
