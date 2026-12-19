@@ -176,6 +176,7 @@ export interface AdminVerificationListItem {
     ownershipProof?: string;
     businessLicense?: string;
   };
+  storedSlots?: VerificationSlot[];
 }
 
 export interface AdminVerificationsData {
@@ -203,11 +204,40 @@ export interface AdminPropertyListItem {
   rejectionReason?: string;
   listingPaymentStatus?: string;
   listingFeePaidTotal?: number;
+  listingFeeTxRef?: string;
+  listingFeePaidAt?: number;
+  paidForPrice?: number;
   adminComment?: string;
 }
 
 export interface AdminPropertiesData {
   properties: AdminPropertyListItem[];
+}
+
+export interface AdminUserListItem {
+  uid: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: "OWNER" | "RENTER" | "ADMIN" | "UNKNOWN";
+  isOwner: boolean;
+  verificationLevel: string;
+  disabled: boolean;
+  createdAt: number;
+}
+
+export interface AdminUsersData {
+  users: AdminUserListItem[];
+  total: number;
+  owners: number;
+  renters: number;
+  active: number;
+  disabled: number;
+}
+
+export interface AdminUserStatusData {
+  uid: string;
+  disabled: boolean;
 }
 
 export interface AuditLog {
