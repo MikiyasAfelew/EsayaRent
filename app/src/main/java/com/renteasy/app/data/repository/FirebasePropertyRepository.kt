@@ -1,6 +1,7 @@
 package com.renteasy.app.data.repository
 
 import com.google.firebase.firestore.FirebaseFirestore
+import com.renteasy.app.data.image.MediaUrls
 import com.renteasy.app.data.local.PropertyDao
 import com.renteasy.app.data.local.PropertyEntity
 import com.renteasy.app.di.IoDispatcher
@@ -143,9 +144,7 @@ class FirebasePropertyRepository @Inject constructor(
         // constrained to the same statuses the rules allow.
         val publicStatuses = listOf(
             PropertyStatus.APPROVED.name,
-            PropertyStatus.AVAILABLE.name,
-            PropertyStatus.RESERVED.name,
-            PropertyStatus.RENTED.name
+            PropertyStatus.AVAILABLE.name
         )
         val subscription = firestore.collection("properties")
             .whereIn("status", publicStatuses)
@@ -255,38 +254,26 @@ class FirebasePropertyRepository @Inject constructor(
 
     override suspend fun addProperty(property: Property): Result<Unit> {
         return try {
-            val isLocalUri: (String) -> Boolean = { img ->
-                img.startsWith("content://") || img.startsWith("file:/")
-            }
-            // Preserve existing HTTPS URLs and any legacy Base64 data URIs untouched.
-            val existingRemoteImages = property.images.filterNot(isLocalUri)
-            val localImages = property.images.filter(isLocalUri)
+            val remoteImages = property.images.filter(MediaUrls::isRemoteUrl)
+            val localImages = property.images.filterNot(MediaUrls::isRemoteUrl)
 
             // Worker /media/upload-url requires the Firestore property document to exist
             // and be owned by the caller before issuing a signed Supabase upload URL.
-            val initialProperty = property.copy(images = existingRemoteImages)
-            val dto = PropertyDto.fromDomain(initialProperty)
-            firestore.collection("properties").document(property.id).set(dto).await()
+            val initialProperty = property.copy(images = remoteImages)
+            firestore.collection("properties").document(property.id)
+                .set(PropertyDto.fromDomain(initialProperty)).await()
 
-            val uploadedUrls = mutableListOf<String>()
-            for (localUri in localImages) {
-                val publicUrl = mediaUploader.uploadPropertyPhoto(property.id, localUri)
-                uploadedUrls.add(publicUrl)
+            val uploadedUrls = localImages.map { localUri ->
+                mediaUploader.uploadPropertyPhoto(property.id, localUri)
             }
 
-            val finalImages = existingRemoteImages + uploadedUrls
-            val propertyWithUrls = property.copy(images = finalImages)
-            cacheProperty(propertyWithUrls.id, propertyWithUrls)
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+            // Finalize the image list once. Each finalized upload appends to Firestore, and
+            // this authoritative write guarantees every selected image is recorded in order.
+            val finalImages = (remoteImages + uploadedUrls).distinct()
+            firestore.collection("properties").document(property.id)
+                .update("images", finalImages).await()
 
-    override suspend fun updatePropertyStatus(id: String, status: PropertyStatus): Result<Unit> {
-        return try {
-            firestore.collection("properties").document(id).update("status", status.name).await()
-            refreshCachedProperty(id)
+            cacheProperty(property.id, property.copy(images = finalImages))
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -348,12 +335,10 @@ class FirebasePropertyRepository @Inject constructor(
         }
     }
 
-    /** Public listings are the only data allowed in the offline cache. */
+    /** Public unbooked listings are the only data shown to renters and cached offline. */
     private fun Property.isPubliclyVisible(): Boolean =
         status == PropertyStatus.APPROVED ||
-            status == PropertyStatus.AVAILABLE ||
-            status == PropertyStatus.RESERVED ||
-            status == PropertyStatus.RENTED
+            status == PropertyStatus.AVAILABLE
 
     private fun PropertyEntity.toPublicDomainOrNull(): Property? =
         toDomain().takeIf { it.isPubliclyVisible() }
