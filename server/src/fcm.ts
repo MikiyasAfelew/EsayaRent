@@ -15,6 +15,7 @@ const MAX_RETRIES = 3;
 
 export type NotificationEventType =
   | "CHAT_MESSAGE"
+  | "ADMIN_MESSAGE"
   | "BOOKING_STATUS"
   | "VERIFICATION_DECISION"
   | "LISTING_REVIEW"

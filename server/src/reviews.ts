@@ -53,13 +53,6 @@ function nonNegativeNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
-/**
- * POST /reviews — trusted review submission.
- *
- * Uses `bookingId` as the deterministic review document ID under
- * `properties/{propertyId}/reviews/{bookingId}` so each completed booking
- * can be reviewed at most once, then atomically updates the property aggregate.
- */
 export async function handleSubmitReview(
   request: Request,
   auth: AuthContext,
@@ -168,10 +161,7 @@ export async function handleSubmitReview(
   }
 }
 
-/**
- * POST /admin/reviews/:propertyId/:reviewId/delete — admin moderation delete.
- * Deletes the review and recalculates `averageRating` and `reviewCount`.
- */
+
 export async function handleAdminDeleteReview(
   auth: AuthContext,
   env: Env,
