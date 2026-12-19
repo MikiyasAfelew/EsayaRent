@@ -225,7 +225,6 @@ export async function handleMediaUploadUrl(
   }
 }
 
-/** POST /media/finalize — verifies the upload and writes the public URL to Firestore. */
 export async function handleMediaFinalize(
   request: Request,
   auth: AuthContext,
@@ -319,8 +318,12 @@ export async function handleVerificationFinalize(
       throw new ValidationError("The uploaded document was not found. Please retry.");
     }
 
+    const user = await firestore.getDocument(`users/${uid}`);
     const document: FirestoreDocument = {
       userId: uid,
+      userName: typeof user?.fullName === "string" ? user.fullName : "",
+      userEmail: typeof user?.email === "string" ? user.email : "",
+      isOwner: user?.isOwner === true,
       status: "PENDING_REVIEW",
       submittedAt: Date.now(),
       documents: {
@@ -332,6 +335,9 @@ export async function handleVerificationFinalize(
     };
     await firestore.patchDocument(`verifications/${uid}`, document, [
       "userId",
+      "userName",
+      "userEmail",
+      "isOwner",
       "status",
       "submittedAt",
       `documents.${slot}`,

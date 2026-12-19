@@ -133,6 +133,33 @@ export class SupabaseStorage {
     };
   }
 
+  async uploadBytes(
+    bucket: string,
+    objectKey: string,
+    bytes: Uint8Array,
+    contentType: string,
+  ): Promise<void> {
+    assertBucket(bucket);
+    assertSafeObjectKey(objectKey);
+    assertImageUpload(contentType, bytes.byteLength);
+    const arrayBuffer = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer;
+    const { error } = await this.client.storage
+      .from(bucket)
+      .upload(objectKey, new Blob([arrayBuffer], { type: contentType }), {
+        contentType,
+        upsert: false,
+      });
+    if (error) {
+      throw new StorageUnavailableError("Unable to store image.");
+    }
+    if (!(await this.objectExists(bucket, objectKey))) {
+      throw new StorageUnavailableError("Uploaded image could not be verified.");
+    }
+  }
+
   async createDownloadUrl(
     bucket: string,
     objectKey: string,
