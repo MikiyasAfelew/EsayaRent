@@ -31,9 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.storage.FirebaseStorage
-import kotlinx.coroutines.tasks.await
 import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
@@ -70,7 +67,7 @@ fun IdentityVerificationScreen(
     // Track which slot is being picked
     var pickingSlot by remember { mutableStateOf("") }
 
-    // Camera temp file URI — created safely
+    // Camera temp file URI â€” created safely
     val cameraUri = remember {
         try {
             val file = File(context.cacheDir, "liveness_selfie.jpg")
@@ -136,7 +133,7 @@ fun IdentityVerificationScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
 
-            // ── Step Progress Bar ──────────────────────────────────────────────
+            // â”€â”€ Step Progress Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
@@ -170,14 +167,14 @@ fun IdentityVerificationScreen(
                 }
             }
 
-            // ── Step Content ──────────────────────────────────────────────────
+            // â”€â”€ Step Content â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 when (currentStep) {
-                    // ─── STEP 0: Why Verify / Info ────────────────────────────
+                    // â”€â”€â”€ STEP 0: Why Verify / Info â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                     0 -> {
                         item {
                             Surface(
@@ -221,12 +218,12 @@ fun IdentityVerificationScreen(
                         item { InfoRequirementRow(Icons.Outlined.Badge, "National ID, Passport, or Kebele ID (front & back)") }
                         item { InfoRequirementRow(Icons.Outlined.Face, "A live selfie / liveness photo") }
                         if (isOwner) {
-                            item { InfoRequirementRow(Icons.Outlined.Description, "Property ownership proof (title deed or lease agreement) — Required") }
-                            item { InfoRequirementRow(Icons.Outlined.Work, "Business / Commercial license — Optional") }
+                            item { InfoRequirementRow(Icons.Outlined.Description, "Property ownership proof (title deed or lease agreement) â€” Required") }
+                            item { InfoRequirementRow(Icons.Outlined.Work, "Business / Commercial license â€” Optional") }
                         }
                     }
 
-                    // ─── STEP 1: Document Uploads ─────────────────────────────
+                    // â”€â”€â”€ STEP 1: Document Uploads â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                     1 -> {
                         item {
                             Text(
@@ -318,7 +315,7 @@ fun IdentityVerificationScreen(
                         item { TelebirrQuickVerify() }
                     }
 
-                    // ─── STEP 2: Review ───────────────────────────────────────
+                    // â”€â”€â”€ STEP 2: Review â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
                     2 -> {
                         item {
                             Text("Review & Submit", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
@@ -328,8 +325,8 @@ fun IdentityVerificationScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        item { ReviewRow("National ID — Front", idFrontUri) }
-                        item { ReviewRow("National ID — Back", idBackUri) }
+                        item { ReviewRow("National ID â€” Front", idFrontUri) }
+                        item { ReviewRow("National ID â€” Back", idBackUri) }
                         item { ReviewRow("Liveness Selfie", selfieUri) }
                         if (isOwner) {
                             item { ReviewRow("Ownership Proof", ownershipUri) }
@@ -356,7 +353,7 @@ fun IdentityVerificationScreen(
                 }
             }
 
-            // ── Footer Buttons ────────────────────────────────────────────────
+            // â”€â”€ Footer Buttons â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
             val requiredComplete = idFrontUri != null && idBackUri != null && selfieUri != null &&
                 (!isOwner || ownershipUri != null)
 
@@ -381,14 +378,10 @@ fun IdentityVerificationScreen(
                             else -> scope.launch {
                                 isSubmitting = true
                                 try {
-                                    val uid = viewModel.currentUser.value?.id
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?: throw IllegalStateException("User not authenticated")
-                                    val firestore = FirebaseFirestore.getInstance()
-
                                     // Upload private documents to Supabase Storage via the Worker.
-                                    // The Worker writes `documents.{slot}`, `status`, and `submittedAt`
-                                    // to verifications/{uid} and sets users/{uid}.verificationLevel.
+                                    // The Worker owns verifications/{uid}: it writes every document
+                                    // objectKey, display metadata, status and submittedAt, then sets
+                                    // users/{uid}.verificationLevel. Both owner files are saved.
                                     idFrontUri?.let {
                                         viewModel.uploadVerificationDocument("ID_FRONT", it)
                                     }
@@ -406,18 +399,6 @@ fun IdentityVerificationScreen(
                                             viewModel.uploadVerificationDocument("BUSINESS_LICENSE", it)
                                         }
                                     }
-
-                                    // Merge display metadata without overwriting Worker-written
-                                    // `documents.{slot}` or any legacy Base64 document fields.
-                                    val meta = mapOf<String, Any>(
-                                        "userId" to uid,
-                                        "userName" to (viewModel.currentUser.value?.fullName ?: ""),
-                                        "userEmail" to (viewModel.currentUser.value?.email ?: ""),
-                                        "isOwner" to isOwner
-                                    )
-                                    firestore.collection("verifications").document(uid)
-                                        .set(meta, com.google.firebase.firestore.SetOptions.merge())
-                                        .await()
 
                                     isSubmitting = false
                                     onVerificationSubmitted()
@@ -457,193 +438,3 @@ fun IdentityVerificationScreen(
     }
 }
 
-// ── Helper Composables ─────────────────────────────────────────────────────────
-
-@Composable
-private fun InfoRequirementRow(icon: ImageVector, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), modifier = Modifier.size(36.dp)) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(8.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun DocumentCardWithPicker(
-    title: String,
-    isRequired: Boolean,
-    icon: ImageVector,
-    slots: List<Pair<String, Uri?>>,
-    onSlotClick: (String) -> Unit
-) {
-    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                }
-                Surface(
-                    color = if (isRequired) Color(0xFF450A0A) else MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text(
-                        if (isRequired) "Required" else "Optional",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isRequired) Color(0xFFFCA5A5) else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                slots.forEach { (label, uri) ->
-                    val uploaded = uri != null
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(110.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(
-                                1.dp,
-                                if (uploaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .background(
-                                if (uploaded) MaterialTheme.colorScheme.primary.copy(alpha = 0.05f)
-                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                            )
-                            .clickable { onSlotClick(label) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (uploaded) {
-                            AsyncImage(model = uri, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)))
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
-                                Surface(shape = CircleShape, color = VerifiedGreen, modifier = Modifier.padding(6.dp).size(20.dp)) {
-                                    Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.padding(4.dp))
-                                }
-                            }
-                        } else {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Outlined.AddAPhoto, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
-                                Spacer(Modifier.height(6.dp))
-                                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 4.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LivenessCardFunctional(selfieUri: Uri?, onTakePhoto: () -> Unit, onPickFromGallery: () -> Unit, onRetake: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Face, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Liveness Selfie", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.weight(1f))
-                Surface(color = Color(0xFF450A0A), shape = RoundedCornerShape(4.dp)) {
-                    Text("Required", modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = Color(0xFFFCA5A5))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            if (selfieUri != null) {
-                Box(modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))) {
-                    AsyncImage(model = selfieUri, contentDescription = "Selfie", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
-                        Surface(shape = CircleShape, color = VerifiedGreen, modifier = Modifier.padding(8.dp).size(24.dp)) {
-                            Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.padding(4.dp))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = onRetake, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Outlined.CameraAlt, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Retake Selfie")
-                }
-            } else {
-                Text("Take a live selfie or pick from your gallery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = onTakePhoto,
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Outlined.CameraAlt, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Camera", fontWeight = FontWeight.SemiBold)
-                    }
-                    OutlinedButton(
-                        onClick = onPickFromGallery,
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Outlined.Image, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Gallery")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReviewRow(label: String, uri: Uri?) {
-    val uploaded = uri != null
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            val iconColor by animateColorAsState(
-                targetValue = if (uploaded) VerifiedGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                label = "iconColor"
-            )
-            Icon(
-                if (uploaded) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                null,
-                tint = iconColor,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-            if (uploaded) {
-                AsyncImage(model = uri, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)))
-            }
-        }
-    }
-}
-
-@Composable
-fun TelebirrQuickVerify() {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().border(1.dp, TelebirrBlue.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
-    ) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(color = TelebirrBlue, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(44.dp)) {
-                Text("t", modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp)
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Verified Telebirr Account", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Text("Link your Telebirr for faster verification & automated payments.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
