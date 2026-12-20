@@ -6,7 +6,9 @@
     "firebase-tools": "^15.38.1"
   },
   "scripts": {
-    "test:rules": "node --test tests/firestore/*.test.js",
+    "test:firestore": "node --test tests/firestore/*.test.js",
+    "test:storage": "node --test tests/storage/*.test.js",
+    "test:rules": "npm run test:firestore && npm run test:storage",
     "backfill:coordinates": "node scripts/backfill-property-coordinates.mjs"
   },
   "type": "module"

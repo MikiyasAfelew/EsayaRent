@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.renteasy.app.data.FavoritesManager
 import com.renteasy.app.data.network.NetworkMonitor
+import com.renteasy.app.data.repository.WorkerListingPaymentRepository
 import com.renteasy.app.domain.model.Property
 import com.renteasy.app.domain.model.Review
 import com.renteasy.app.domain.repository.PropertyRepository
@@ -61,6 +62,7 @@ class PropertyDetailViewModel @Inject constructor(
     private val repository: PropertyRepository,
     private val favoritesManager: FavoritesManager,
     private val reviewRepository: ReviewRepository,
+    private val listingPaymentRepository: WorkerListingPaymentRepository,
     networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
@@ -154,5 +156,18 @@ class PropertyDetailViewModel @Inject constructor(
     fun toggleFavourite() {
         val id = _propertyId.value ?: return
         viewModelScope.launch { favoritesManager.toggleFavorite(id) }
+    }
+
+    /** Sends a free viewing/booking request for renters (no Chapa payment). */
+    fun sendFreeBookingRequest(
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val id = _propertyId.value ?: return
+        viewModelScope.launch {
+            listingPaymentRepository.sendFreeBookingRequest(id)
+                .onSuccess { onSuccess() }
+                .onFailure { onError(it.message ?: "Could not send booking request.") }
+        }
     }
 }

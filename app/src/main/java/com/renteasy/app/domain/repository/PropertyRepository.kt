@@ -19,7 +19,6 @@ interface PropertyRepository {
     fun getPropertyById(id: String): Flow<Property?>
     fun getPropertiesByOwner(ownerId: String): Flow<List<Property>>
     suspend fun addProperty(property: Property): Result<Unit>
-    suspend fun updatePropertyStatus(id: String, status: com.renteasy.app.domain.model.PropertyStatus): Result<Unit>
     suspend fun deleteProperty(id: String): Result<Unit>
     suspend fun updateProperty(property: Property): Result<Unit>
 }

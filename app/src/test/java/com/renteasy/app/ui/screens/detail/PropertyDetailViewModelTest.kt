@@ -2,9 +2,22 @@ package com.renteasy.app.ui.screens.detail
 
 import androidx.lifecycle.viewModelScope
 import com.renteasy.app.data.FavoritesManager
+import com.renteasy.app.data.api.ListingPaymentApi
+import com.renteasy.app.data.dto.ApiEnvelope
+import com.renteasy.app.data.dto.CancelListingDto
+import com.renteasy.app.data.dto.FreeBookingRequest
+import com.renteasy.app.data.dto.FreeBookingResponseDto
+import com.renteasy.app.data.dto.ListingPaymentIntentDto
+import com.renteasy.app.data.dto.ListingPaymentIntentRequest
+import com.renteasy.app.data.dto.ListingPaymentStatusDto
+import com.renteasy.app.data.dto.PriceAdjustmentDto
+import com.renteasy.app.data.dto.PriceAdjustmentRequest
+import com.renteasy.app.data.dto.ResubmitListingDto
 import com.renteasy.app.data.local.FavoriteDao
 import com.renteasy.app.data.local.FavoriteEntity
+import com.renteasy.app.data.network.IdTokenProvider
 import com.renteasy.app.data.network.NetworkMonitor
+import com.renteasy.app.data.repository.WorkerListingPaymentRepository
 import com.renteasy.app.data.session.SessionProvider
 import com.renteasy.app.domain.model.Booking
 import com.renteasy.app.domain.model.BookingStatus
@@ -200,6 +213,10 @@ class PropertyDetailViewModelTest {
             repository = FakePropertyRepository(),
             favoritesManager = favoritesManager,
             reviewRepository = reviewRepository,
+            listingPaymentRepository = WorkerListingPaymentRepository(
+                api = FakeListingPaymentApi(),
+                tokenProvider = FakeIdTokenProvider()
+            ),
             networkMonitor = FakeNetworkMonitor()
         ).also { createdViewModels += it }
     }
@@ -276,10 +293,6 @@ class PropertyDetailViewModelTest {
         override fun getPropertiesByOwner(ownerId: String): Flow<List<Property>> =
             flowOf(listOf(property()))
         override suspend fun addProperty(property: Property): Result<Unit> = Result.success(Unit)
-        override suspend fun updatePropertyStatus(
-            id: String,
-            status: PropertyStatus
-        ): Result<Unit> = Result.success(Unit)
         override suspend fun deleteProperty(id: String): Result<Unit> = Result.success(Unit)
         override suspend fun updateProperty(property: Property): Result<Unit> = Result.success(Unit)
     }
@@ -301,6 +314,43 @@ class PropertyDetailViewModelTest {
 
     private class FakeNetworkMonitor : NetworkMonitor {
         override val isOnline: StateFlow<Boolean> = MutableStateFlow(true)
+    }
+
+    private class FakeIdTokenProvider : IdTokenProvider {
+        override suspend fun idToken(forceRefresh: Boolean): String? = null
+    }
+
+    private class FakeListingPaymentApi : ListingPaymentApi {
+        override suspend fun createListingPaymentIntent(
+            authorization: String,
+            request: ListingPaymentIntentRequest
+        ): ApiEnvelope<ListingPaymentIntentDto> = error("not used")
+
+        override suspend fun getListingPaymentStatus(
+            authorization: String,
+            txRef: String
+        ): ApiEnvelope<ListingPaymentStatusDto> = error("not used")
+
+        override suspend fun adjustListingPrice(
+            authorization: String,
+            propertyId: String,
+            request: PriceAdjustmentRequest
+        ): ApiEnvelope<PriceAdjustmentDto> = error("not used")
+
+        override suspend fun cancelListing(
+            authorization: String,
+            propertyId: String
+        ): ApiEnvelope<CancelListingDto> = error("not used")
+
+        override suspend fun resubmitListing(
+            authorization: String,
+            propertyId: String
+        ): ApiEnvelope<ResubmitListingDto> = error("not used")
+
+        override suspend fun createFreeBookingRequest(
+            authorization: String,
+            request: FreeBookingRequest
+        ): ApiEnvelope<FreeBookingResponseDto> = error("not used")
     }
 
     private companion object {

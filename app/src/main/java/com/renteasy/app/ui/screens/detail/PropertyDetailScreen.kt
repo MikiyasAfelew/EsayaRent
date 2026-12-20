@@ -405,7 +405,7 @@ fun PropertyDetailScreen(
                 !isOnline -> "Offline — booking unavailable"
                 p.status == PropertyStatus.RENTED -> "Already Rented / Booked"
                 p.status == PropertyStatus.RESERVED -> "Reserved (Pending Payment)"
-                else -> "Book Now"
+                else -> "Request Booking (Free)"
             }
             val buttonColor = when {
                 !isOnline -> Color.Gray
@@ -437,7 +437,23 @@ fun PropertyDetailScreen(
                                 when (user.verificationLevel) {
                                     com.renteasy.app.domain.model.UserVerificationLevel.FULLY_VERIFIED,
                                     com.renteasy.app.domain.model.UserVerificationLevel.ID_VERIFIED -> {
-                                        onBookNow()
+                                        viewModel.sendFreeBookingRequest(
+                                            onSuccess = {
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    "Booking request sent! The owner will respond soon.",
+                                                    android.widget.Toast.LENGTH_LONG
+                                                ).show()
+                                                onBookNow()
+                                            },
+                                            onError = { msg ->
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    msg,
+                                                    android.widget.Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        )
                                     }
                                     com.renteasy.app.domain.model.UserVerificationLevel.PENDING_REVIEW -> {
                                         showPendingDialog = true

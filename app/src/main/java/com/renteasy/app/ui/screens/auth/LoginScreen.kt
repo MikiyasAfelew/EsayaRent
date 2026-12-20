@@ -154,14 +154,19 @@ fun LoginScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth().height(60.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.White,
+                    disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                    disabledContentColor = Color.White.copy(alpha = 0.7f)
+                ),
                 shape = RoundedCornerShape(16.dp),
                 enabled = email.isNotBlank() && password.isNotBlank() && uiState !is LoginUiState.Loading
             ) {
                 if (uiState is LoginUiState.Loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onBackground)
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
                 } else {
-                    Text("Sign In", fontWeight = FontWeight.Bold)
+                    Text("Sign In", color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
             

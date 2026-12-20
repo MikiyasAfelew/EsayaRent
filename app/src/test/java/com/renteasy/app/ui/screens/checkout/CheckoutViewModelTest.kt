@@ -562,7 +562,6 @@ class CheckoutViewModelTest {
         override fun getPropertiesByStatus(status: PropertyStatus): Flow<List<Property>> = flowOf(emptyList())
         override fun getPropertiesByOwner(ownerId: String): Flow<List<Property>> = flowOf(emptyList())
         override suspend fun addProperty(property: Property): Result<Unit> = error("not used")
-        override suspend fun updatePropertyStatus(id: String, status: PropertyStatus): Result<Unit> = error("not used")
         override suspend fun deleteProperty(id: String): Result<Unit> = error("not used")
         override suspend fun updateProperty(property: Property): Result<Unit> = error("not used")
     }

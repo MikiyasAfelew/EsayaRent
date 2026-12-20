@@ -34,3 +34,13 @@ data class BookingDto(
         createdAt = createdAt
     )
 }
+
+/** Client request for a trusted booking status transition. */
+data class UpdateBookingStatusRequest(val status: String)
+
+/** Worker response for a booking status transition. */
+data class BookingStatusData(
+    val id: String? = null,
+    val status: String? = null,
+    val updatedAt: String? = null
+)

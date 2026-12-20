@@ -1,7 +1,9 @@
 package com.renteasy.app.ui.navigation
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.renteasy.app.data.repository.WorkerMediaUploader
 import com.renteasy.app.domain.model.User
 import com.renteasy.app.domain.repository.AuthRepository
 import com.renteasy.app.domain.repository.OwnerContactRepository
@@ -14,7 +16,8 @@ import javax.inject.Inject
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val repository: AuthRepository,
-    private val ownerContactRepository: OwnerContactRepository
+    private val ownerContactRepository: OwnerContactRepository,
+    private val mediaUploader: WorkerMediaUploader
 ) : ViewModel() {
 
     init {
@@ -46,6 +49,10 @@ class AuthViewModel @Inject constructor(
 
     suspend fun updateProfile(fullName: String, phone: String, location: String): Result<Unit> {
         return repository.updateProfile(fullName, phone, location)
+    }
+
+    suspend fun uploadVerificationDocument(slot: String, uri: Uri): String {
+        return mediaUploader.uploadVerificationDocument(slot, uri)
     }
 }
 

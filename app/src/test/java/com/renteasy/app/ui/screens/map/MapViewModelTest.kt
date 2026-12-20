@@ -183,8 +183,6 @@ private class FakePropertyRepository(
     override fun getPropertyById(id: String): Flow<Property?> = flowOf(null)
     override fun getPropertiesByOwner(ownerId: String): Flow<List<Property>> = flowOf(emptyList())
     override suspend fun addProperty(property: Property): Result<Unit> = Result.success(Unit)
-    override suspend fun updatePropertyStatus(id: String, status: PropertyStatus): Result<Unit> =
-        Result.success(Unit)
     override suspend fun deleteProperty(id: String): Result<Unit> = Result.success(Unit)
     override suspend fun updateProperty(property: Property): Result<Unit> = Result.success(Unit)
 }

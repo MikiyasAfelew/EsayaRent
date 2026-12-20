@@ -9,7 +9,7 @@ plugins {
 val paymentApiBaseUrl: String = (project.findProperty("renteasy.paymentApiBaseUrl") as String?)
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: "https://payments.renteasy.app/"
+    ?: "https://renteasy-worker.renteasy-dev.workers.dev/"
 
 android {
     namespace = "com.renteasy.app"

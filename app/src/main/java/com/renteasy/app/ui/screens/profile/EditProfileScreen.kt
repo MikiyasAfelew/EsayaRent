@@ -68,22 +68,9 @@ fun EditProfileScreen(
         }
     }
 
-    // ByteArray for base64, String for https://, null means show letter avatar
-    // Explicitly typed as Any? so Kotlin uses Any.equals() at the null-check site
-    val avatarImageModel: Any? = remember(currentUser?.avatarUrl) {
-        val url = currentUser?.avatarUrl
-        when {
-            url.isNullOrBlank() -> null
-            url.startsWith("data:image") -> {
-                try {
-                    android.util.Base64.decode(url.substringAfter("base64,"), android.util.Base64.DEFAULT)
-                } catch (e: Exception) {
-                    null // decode failed — letter avatar shown instead
-                }
-            }
-            else -> url
-        }
-    }
+    // Supabase URLs and legacy Base64 data URIs are both handled asynchronously by Coil.
+    // Keep the model as String?; do not decode image bytes during composition.
+    val avatarImageModel: String? = currentUser?.avatarUrl?.takeIf { it.isNotBlank() }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

@@ -20,6 +20,36 @@ import { after, before, test } from "node:test";
 const projectId = "renteasy-rules-test";
 let testEnv;
 
+const userDb = (uid) => testEnv.authenticatedContext(uid).firestore();
+const adminDb = (uid = "admin-user") =>
+  testEnv.authenticatedContext(uid, { admin: true }).firestore();
+const anonDb = () => testEnv.unauthenticatedContext().firestore();
+
+const makeProperty = (overrides = {}) => ({
+  id: "prop-new",
+  title: "Bole 2BR Apartment",
+  district: "Bole",
+  pricePerMonth: 25000,
+  ownerId: "owner-1",
+  status: "PENDING",
+  verified: false,
+  ownerRating: 0,
+  occupancyRate: 0,
+  createdAt: 1700000000000,
+  ...overrides
+});
+
+const makeBooking = (overrides = {}) => ({
+  id: "booking-1",
+  propertyId: "prop-approved",
+  userId: "renter-1",
+  ownerId: "owner-1",
+  status: "PENDING",
+  paymentStatus: "UNPAID",
+  totalPrice: 25000,
+  ...overrides
+});
+
 before(async () => {
   testEnv = await initializeTestEnvironment({
     projectId,
@@ -44,6 +74,15 @@ before(async () => {
       joinedAt: Date.now()
     });
 
+    await setDoc(doc(db, "users/verified-user"), {
+      fullName: "Verified User",
+      email: "verified@example.com",
+      phone: "555000111",
+      isOwner: true,
+      verificationLevel: "ID_VERIFIED",
+      joinedAt: Date.now()
+    });
+
     await setDoc(doc(db, "support_tickets/ticket-alice"), {
       id: "ticket-alice",
       userId: "alice",
@@ -62,6 +101,68 @@ before(async () => {
       message: "Another message",
       timestamp: Date.now(),
       status: "OPEN"
+    });
+
+    await setDoc(
+      doc(db, "properties/prop-approved"),
+      makeProperty({
+        id: "prop-approved",
+        status: "APPROVED",
+        verified: true
+      })
+    );
+
+    await setDoc(
+      doc(db, "properties/prop-pending"),
+      makeProperty({
+        id: "prop-pending",
+        status: "PENDING",
+        verified: false
+      })
+    );
+
+    await setDoc(doc(db, "bookings/booking-1"), makeBooking());
+
+    await setDoc(doc(db, "payments/tx-1"), {
+      txRef: "tx-1",
+      bookingId: "booking-1",
+      userId: "renter-1",
+      amount: 25000,
+      currency: "ETB",
+      status: "SUCCESS"
+    });
+
+    await setDoc(doc(db, "properties/prop-approved/reviews/rev-1"), {
+      bookingId: "booking-1",
+      userId: "renter-1",
+      rating: 5,
+      comment: "Clean place"
+    });
+
+    await setDoc(doc(db, "admin_audit_logs/log-1"), {
+      adminId: "admin-user",
+      action: "APPROVE",
+      targetType: "property",
+      targetId: "prop-approved"
+    });
+
+    await setDoc(doc(db, "notifications_outbox/outbox-1"), {
+      userId: "renter-1",
+      type: "BOOKING_PAID",
+      status: "PENDING"
+    });
+
+    await setDoc(doc(db, "users/alice/price_alerts/alert-1"), {
+      district: "Bole",
+      maxPrice: 30000,
+      isEnabled: true
+    });
+
+    await setDoc(doc(db, "chats/chat-1"), {
+      chatId: "chat-1",
+      renterId: "renter-1",
+      ownerId: "owner-1",
+      lastMessage: "Hello"
     });
 
     // Worker-only booking/payment records used by A4 rules tests.
@@ -382,6 +483,229 @@ test("an unauthenticated user cannot submit verification", async () => {
       isOwner: false,
       status: "PENDING_REVIEW",
       submittedAt: Date.now()
+    })
+  );
+});
+
+// USER PRIVILEGE ESCALATION TESTS (B1 / §8.2)
+
+test("a user cannot create a profile with elevated trust fields", async () => {
+  for (const [uid, badFields] of [
+    ["attacker-admin", { isAdmin: true }],
+    ["attacker-rating", { rating: 5 }],
+    ["attacker-reviews", { reviewCount: 10 }]
+  ]) {
+    await assertFails(
+      setDoc(doc(userDb(uid), `users/${uid}`), {
+        fullName: "Attacker",
+        email: `${uid}@example.com`,
+        phone: "0911000000",
+        isOwner: false,
+        verificationLevel: "BASIC",
+        joinedAt: Date.now(),
+        ...badFields
+      })
+    );
+  }
+});
+
+test("a user cannot update restricted trust fields on their profile", async () => {
+  for (const badUpdate of [
+    { isAdmin: true },
+    { rating: 5 },
+    { reviewCount: 25 },
+    { joinedAt: 0 }
+  ]) {
+    await assertFails(updateDoc(doc(userDb("alice"), "users/alice"), badUpdate));
+  }
+
+  await assertFails(
+    updateDoc(doc(userDb("verified-user"), "users/verified-user"), {
+      verificationLevel: "FULLY_VERIFIED"
+    })
+  );
+});
+
+test("an admin can read another user's profile and verification", async () => {
+  await assertSucceeds(getDoc(doc(adminDb(), "users/alice")));
+  await assertSucceeds(getDoc(doc(adminDb(), "verifications/bob")));
+});
+
+// PROPERTY SECURITY TESTS (B1 / §8.2)
+
+test("public users can read approved properties, but only owner or admin can read pending ones", async () => {
+  await assertSucceeds(getDoc(doc(anonDb(), "properties/prop-approved")));
+  await assertFails(getDoc(doc(anonDb(), "properties/prop-pending")));
+  await assertFails(getDoc(doc(userDb("renter-1"), "properties/prop-pending")));
+  await assertSucceeds(getDoc(doc(userDb("owner-1"), "properties/prop-pending")));
+  await assertSucceeds(getDoc(doc(adminDb(), "properties/prop-pending")));
+});
+
+test("an owner can create a valid PENDING listing and update safe fields", async () => {
+  const db = userDb("owner-1");
+
+  await assertSucceeds(
+    setDoc(doc(db, "properties/prop-valid"), makeProperty({ id: "prop-valid" }))
+  );
+  await assertSucceeds(
+    updateDoc(doc(db, "properties/prop-pending"), {
+      title: "Updated Bole Apartment",
+      pricePerMonth: 27000
+    })
+  );
+});
+
+test("an owner cannot create a property with pre-approved or tampered trust fields", async () => {
+  const db = userDb("owner-1");
+
+  for (const badFields of [
+    { status: "APPROVED" },
+    { verified: true },
+    { isVerified: true },
+    { ownerRating: 5 },
+    { occupancyRate: 100 },
+    { averageRating: 5 },
+    { reviewCount: 12 },
+    { ownerId: "other-owner" }
+  ]) {
+    await assertFails(
+      setDoc(
+        doc(db, `properties/prop-bad-${Object.keys(badFields)[0]}`),
+        makeProperty(badFields)
+      )
+    );
+  }
+});
+
+test("an owner cannot self-approve or alter protected fields on an existing property", async () => {
+  const db = userDb("owner-1");
+
+  for (const badUpdate of [
+    { status: "APPROVED" },
+    { verified: true },
+    { isVerified: true },
+    { ownerRating: 5 },
+    { occupancyRate: 95 },
+    { averageRating: 5 },
+    { reviewCount: 10 },
+    { ownerId: "other-owner" }
+  ]) {
+    await assertFails(updateDoc(doc(db, "properties/prop-pending"), badUpdate));
+  }
+});
+
+test("another user cannot update someone else's property, while an admin can approve it", async () => {
+  await assertFails(
+    updateDoc(doc(userDb("renter-1"), "properties/prop-pending"), {
+      title: "Hijacked"
+    })
+  );
+  await assertSucceeds(
+    updateDoc(doc(adminDb(), "properties/prop-pending"), {
+      status: "APPROVED",
+      verified: true
+    })
+  );
+});
+
+// WORKER-ONLY COLLECTIONS (BOOKINGS, PAYMENTS, REVIEWS, AUDIT, OUTBOX)
+
+test("booking and payment reads are restricted to participants and admins", async () => {
+  await assertSucceeds(getDoc(doc(userDb("renter-1"), "bookings/booking-1")));
+  await assertSucceeds(getDoc(doc(userDb("owner-1"), "bookings/booking-1")));
+  await assertSucceeds(getDoc(doc(adminDb(), "bookings/booking-1")));
+  await assertFails(getDoc(doc(userDb("outsider"), "bookings/booking-1")));
+
+  await assertSucceeds(getDoc(doc(userDb("renter-1"), "payments/tx-1")));
+  await assertSucceeds(getDoc(doc(adminDb(), "payments/tx-1")));
+  await assertFails(getDoc(doc(userDb("owner-1"), "payments/tx-1")));
+});
+
+test("clients cannot write to Worker-only collections or mark bookings paid", async () => {
+  const renter = userDb("renter-1");
+  const owner = userDb("owner-1");
+
+  await assertFails(
+    setDoc(doc(renter, "bookings/booking-fake"), makeBooking({ id: "booking-fake", paymentStatus: "SUCCESS" }))
+  );
+  await assertFails(
+    updateDoc(doc(owner, "bookings/booking-1"), { status: "CONFIRMED", paymentStatus: "SUCCESS" })
+  );
+  await assertFails(
+    setDoc(doc(renter, "payments/tx-fake"), { bookingId: "booking-1", userId: "renter-1", status: "SUCCESS" })
+  );
+  await assertFails(
+    setDoc(doc(renter, "properties/prop-approved/reviews/rev-fake"), {
+      bookingId: "booking-1",
+      userId: "renter-1",
+      rating: 5
+    })
+  );
+  await assertFails(
+    setDoc(doc(adminDb(), "admin_audit_logs/log-fake"), { action: "FAKE" })
+  );
+  await assertFails(
+    setDoc(doc(renter, "notifications_outbox/outbox-fake"), { userId: "renter-1" })
+  );
+
+  await assertSucceeds(getDoc(doc(anonDb(), "properties/prop-approved/reviews/rev-1")));
+  await assertSucceeds(getDoc(doc(adminDb(), "admin_audit_logs/log-1")));
+  await assertFails(getDoc(doc(renter, "admin_audit_logs/log-1")));
+  await assertFails(getDoc(doc(adminDb(), "notifications_outbox/outbox-1")));
+});
+
+// PRICE ALERTS TESTS
+
+test("price alerts are strictly owner-only", async () => {
+  const alice = userDb("alice");
+  const bob = userDb("bob");
+
+  await assertSucceeds(getDoc(doc(alice, "users/alice/price_alerts/alert-1")));
+  await assertSucceeds(
+    setDoc(doc(alice, "users/alice/price_alerts/alert-2"), {
+      district: "Sarbet",
+      maxPrice: 20000,
+      isEnabled: true
+    })
+  );
+  await assertFails(getDoc(doc(bob, "users/alice/price_alerts/alert-1")));
+  await assertFails(
+    setDoc(doc(bob, "users/alice/price_alerts/alert-bob"), {
+      district: "Bole",
+      maxPrice: 10000,
+      isEnabled: true
+    })
+  );
+  await assertFails(deleteDoc(doc(bob, "users/alice/price_alerts/alert-1")));
+});
+
+// CHAT & MESSAGE SECURITY TESTS
+
+test("chat participants can send messages as themselves, but forged senders and outsiders are denied", async () => {
+  const renter = userDb("renter-1");
+  const outsider = userDb("outsider");
+
+  await assertSucceeds(
+    setDoc(doc(renter, "chats/chat-1/messages/msg-1"), {
+      senderId: "renter-1",
+      text: "Is this available?",
+      timestamp: Date.now()
+    })
+  );
+  await assertFails(
+    setDoc(doc(renter, "chats/chat-1/messages/msg-forged"), {
+      senderId: "owner-1",
+      text: "Forged reply",
+      timestamp: Date.now()
+    })
+  );
+  await assertFails(getDoc(doc(outsider, "chats/chat-1")));
+  await assertFails(getDoc(doc(outsider, "chats/chat-1/messages/msg-1")));
+  await assertFails(
+    setDoc(doc(outsider, "chats/chat-1/messages/msg-outsider"), {
+      senderId: "outsider",
+      text: "Spam",
+      timestamp: Date.now()
     })
   );
 });

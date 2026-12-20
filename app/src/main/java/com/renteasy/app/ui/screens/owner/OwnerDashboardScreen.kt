@@ -46,10 +46,20 @@ fun OwnerDashboardScreen(
     val myProperties by viewModel.ownerProperties.collectAsState()
     val approvedCount by viewModel.approvedCount.collectAsState()
     val pendingBookings by viewModel.pendingBookings.collectAsState()
+    val acceptedBookings by viewModel.acceptedBookings.collectAsState()
+    val busyBookingId by viewModel.busyBookingId.collectAsState()
     val ownerName by viewModel.ownerName.collectAsState()
     val totalEarnings by viewModel.totalEarnings.collectAsState()
     val occupancyRate by viewModel.occupancyRate.collectAsState()
     val verificationLevel by viewModel.verificationLevel.collectAsState()
+    val actionMessage by viewModel.actionMessage.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    LaunchedEffect(actionMessage) {
+        val msg = actionMessage ?: return@LaunchedEffect
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+        viewModel.consumeActionMessage()
+    }
 
     var showVerificationDialog by remember { mutableStateOf(false) }
     var showPendingDialog by remember { mutableStateOf(false) }
@@ -234,6 +244,7 @@ fun OwnerDashboardScreen(
                 items(pendingBookings) { request ->
                     BookingRequestItem(
                         booking = request,
+                        isBusy = busyBookingId == request.id,
                         onAccept = { viewModel.acceptBooking(request.id) },
                         onReject = { viewModel.rejectBooking(request.id) }
                     )
@@ -241,6 +252,83 @@ fun OwnerDashboardScreen(
                 }
                 item {
                     Spacer(Modifier.height(12.dp))
+                }
+            }
+
+            // --- In Progress (Accepted) Bookings ---
+            if (acceptedBookings.isNotEmpty()) {
+                item {
+                    Text(
+                        "In Progress (${acceptedBookings.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                }
+                items(acceptedBookings) { booking ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    booking.propertyTitle.ifBlank { "Booking" },
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        "In Progress",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Accepted — once the renter takes the home, mark it reserved to hide it from renters.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = { viewModel.rejectBooking(booking.id) },
+                                    enabled = busyBookingId == null,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Cancel")
+                                }
+                                Button(
+                                    onClick = { viewModel.markBookingReserved(booking.id) },
+                                    enabled = busyBookingId == null,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        if (busyBookingId == booking.id) "Updating..." else "Mark Reserved",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -354,7 +442,7 @@ fun EarningsCard(totalEarnings: String, trend: String? = null) {
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "After 5% RentEasy platform fee",
+                "After 3% RentEasy platform fee",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -423,6 +511,7 @@ fun OccupancyCard(modifier: Modifier, rate: Int) {
 @Composable
 fun BookingRequestItem(
     booking: Booking,
+    isBusy: Boolean = false,
     onAccept: () -> Unit,
     onReject: () -> Unit
 ) {
@@ -484,14 +573,16 @@ fun BookingRequestItem(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
                     onClick = onAccept,
+                    enabled = !isBusy,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Accept", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(if (isBusy) "Working..." else "Accept", color = Color.White, fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
                     onClick = onReject,
+                    enabled = !isBusy,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -539,8 +630,10 @@ fun OwnerPropertyCard(property: Property, onClick: () -> Unit) {
 fun PropertyStatusChip(status: PropertyStatus) {
     val (color, bgColor) = when (status) {
         PropertyStatus.APPROVED, PropertyStatus.AVAILABLE -> VerifiedGreen to VerifiedGreen.copy(alpha = 0.1f)
-        PropertyStatus.PENDING, PropertyStatus.RESERVED -> Color(0xFFFFC107) to Color(0xFFFFC107).copy(alpha = 0.1f)
-        PropertyStatus.REJECTED, PropertyStatus.RENTED -> Color.Red to Color.Red.copy(alpha = 0.1f)
+        PropertyStatus.DRAFT -> Color(0xFF64748B) to Color(0xFF64748B).copy(alpha = 0.12f)
+        PropertyStatus.PENDING, PropertyStatus.PENDING_REVIEW, PropertyStatus.RESERVED -> Color(0xFFFFC107) to Color(0xFFFFC107).copy(alpha = 0.1f)
+        PropertyStatus.CHANGES_REQUESTED -> Color(0xFFF97316) to Color(0xFFF97316).copy(alpha = 0.12f)
+        PropertyStatus.REJECTED, PropertyStatus.CANCELLED, PropertyStatus.RENTED -> Color.Red to Color.Red.copy(alpha = 0.1f)
     }
     Surface(
         color = bgColor,

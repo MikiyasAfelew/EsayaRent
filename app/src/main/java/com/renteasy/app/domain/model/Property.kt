@@ -1,7 +1,7 @@
 package com.renteasy.app.domain.model
 
 enum class PropertyStatus {
-    PENDING, APPROVED, REJECTED, AVAILABLE, RESERVED, RENTED
+    DRAFT, PENDING, PENDING_REVIEW, CHANGES_REQUESTED, APPROVED, REJECTED, CANCELLED, AVAILABLE, RESERVED, RENTED
 }
 
 data class Property(
@@ -36,7 +36,13 @@ data class Property(
     val latitude: Double? = null,
     val longitude: Double? = null,
     /** Missing coordinates and legacy documents are approximate unless explicitly EXACT. */
-    val locationPrecision: String? = LocationPrecision.APPROXIMATE
+    val locationPrecision: String? = LocationPrecision.APPROXIMATE,
+    /** One-time 3% listing fee payment state owned by the Worker. */
+    val listingPaymentStatus: String = "UNPAID",
+    val listingFeePaidTotal: Int = 0,
+    val paidForPrice: Int = 0,
+    /** Optional adjustment note written by an admin for the owner. */
+    val adminComment: String? = null
 )
 
 enum class PropertyCategory(val label: String) {

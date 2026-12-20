@@ -31,7 +31,11 @@ data class PropertyDto(
     val createdAt: Long = 0,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val locationPrecision: String? = LocationPrecision.APPROXIMATE
+    val locationPrecision: String? = LocationPrecision.APPROXIMATE,
+    val listingPaymentStatus: String = "UNPAID",
+    val listingFeePaidTotal: Int = 0,
+    val paidForPrice: Int = 0,
+    val adminComment: String? = null
 ) {
     fun toDomain(): Property = Property(
         id = id,
@@ -89,7 +93,11 @@ data class PropertyDto(
         createdAt = createdAt,
         latitude = latitude,
         longitude = longitude,
-        locationPrecision = locationPrecision ?: LocationPrecision.APPROXIMATE
+        locationPrecision = locationPrecision ?: LocationPrecision.APPROXIMATE,
+        listingPaymentStatus = listingPaymentStatus.ifBlank { "UNPAID" },
+        listingFeePaidTotal = listingFeePaidTotal,
+        paidForPrice = paidForPrice,
+        adminComment = adminComment
     )
 
     companion object {
@@ -122,7 +130,11 @@ data class PropertyDto(
             createdAt = p.createdAt,
             latitude = p.latitude,
             longitude = p.longitude,
-            locationPrecision = p.locationPrecision
+            locationPrecision = p.locationPrecision,
+            listingPaymentStatus = p.listingPaymentStatus,
+            listingFeePaidTotal = p.listingFeePaidTotal,
+            paidForPrice = p.paidForPrice,
+            adminComment = p.adminComment
         )
     }
 }

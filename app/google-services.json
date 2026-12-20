@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "192063970726",
-    "project_id": "easyrent-fe95e",
-    "storage_bucket": "easyrent-fe95e.firebasestorage.app"
+    "project_number": "23562663221",
+    "project_id": "renteasy-app-bfd0a",
+    "storage_bucket": "renteasy-app-bfd0a.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:192063970726:android:60300b90d89419eb104367",
+        "mobilesdk_app_id": "1:23562663221:android:a09f367b445b9622e3087c",
         "android_client_info": {
           "package_name": "com.renteasy.app"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyAt80ur4EOzI4Ew9ONlZtNgPU_CsnL7Rgo"
+          "current_key": "AIzaSyDErh2FxN0e745x0jNehy9sRiKwq8pcVy4"
         }
       ],
       "services": {

@@ -97,10 +97,12 @@ app/src/main/java/com/renteasy/app
 ### Configuration
 
 #### 1. Setup Firebase Configuration
-Make sure your `google-services.json` file is present in the `app` directory:
+`app/google-services.json` is intentionally tracked for the team's shared Firebase project (`renteasy-app-bfd0a`, package `com.renteasy.app`), with its Android API key restricted to `com.renteasy.app` in Google Cloud Console:
 ```bash
 app/google-services.json
 ```
+- **Authentication & Firestore:** Active on `renteasy-app-bfd0a` (Spark free tier, governed by `firestore.rules` and `firestore.indexes.json`).
+- **File & ID Storage:** Because brand-new Spark projects cannot enable live Firebase Storage without Blaze billing, live avatar, property photo, and private verification document uploads route through **Supabase Storage** (`renteasy-storage`, public `public-media` and private `verifications` buckets) via the Cloudflare Worker (`B2`/`B4`). Local/CI rules tests continue validating `storage.rules` against the Firebase Storage Emulator.
 
 #### 2. Configure the payments Worker URL
 Checkout opens the Chapa hosted page in Chrome Custom Tabs via the Cloudflare Worker. The Android app holds **no** Chapa secret; the Worker owns payment initialization, verification, and Firestore writes.

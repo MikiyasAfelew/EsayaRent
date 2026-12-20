@@ -97,27 +97,19 @@ fun ChatScreen(
                 }
                 if (snapshot != null) {
                     messages.clear()
-                    if (snapshot.isEmpty) {
-                        val initial = listOf(
-                            Message("1", "Hello! Thank you for your interest in $propertyTitle. It's currently available for viewing.", "10:24 AM", false),
-                            Message("2", "Yes, we can definitely discuss the leasing details. All my properties are verified through RentEasy's legal team for your security.", "10:28 AM", false)
-                        )
-                        messages.addAll(initial)
-                    } else {
-                        for (doc in snapshot.documents) {
-                            val text = doc.getString("text") ?: ""
-                            val senderId = doc.getString("senderId") ?: ""
-                            val timestamp = doc.getLong("timestamp") ?: 0L
-                            val timeStr = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date(timestamp))
-                            messages.add(
-                                Message(
-                                    id = doc.id,
-                                    text = text,
-                                    time = timeStr,
-                                    isFromMe = senderId == (currentUser?.id ?: "guest")
-                                )
+                    for (doc in snapshot.documents) {
+                        val text = doc.getString("text") ?: ""
+                        val senderId = doc.getString("senderId") ?: ""
+                        val timestamp = doc.getLong("timestamp") ?: 0L
+                        val timeStr = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date(timestamp))
+                        messages.add(
+                            Message(
+                                id = doc.id,
+                                text = text,
+                                time = timeStr,
+                                isFromMe = senderId == (currentUser?.id ?: "guest")
                             )
-                        }
+                        )
                     }
                 }
             }
@@ -322,26 +314,41 @@ fun ChatScreen(
                     IconButton(
                         onClick = {
                             if (messageText.isNotBlank()) {
+                                val signedInUser = currentUser
+                                if (signedInUser == null) {
+                                    android.widget.Toast.makeText(context, "Please sign in to send a message.", android.widget.Toast.LENGTH_SHORT).show()
+                                    return@IconButton
+                                }
                                 val userMessage = messageText.trim()
-                                val senderId = currentUser?.id ?: "guest"
+                                val senderId = signedInUser.id
+                                val now = System.currentTimeMillis()
                                 val msgData = hashMapOf(
                                     "text" to userMessage,
                                     "senderId" to senderId,
-                                    "timestamp" to System.currentTimeMillis()
+                                    "timestamp" to now
                                 )
-                                firestore.collection("chats").document(chatId).collection("messages").add(msgData)
-                                
+                                firestore.collection("chats").document(chatId).collection("messages")
+                                    .add(msgData)
+                                    .addOnFailureListener {
+                                        android.widget.Toast.makeText(context, "Could not send message. Please try again.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+
+                                val ids = chatId.split("_").filter { it.isNotBlank() }
+                                val resolvedRenterId = if (senderId == ownerId) {
+                                    ids.firstOrNull { it != ownerId } ?: senderId
+                                } else senderId
                                 val chatMeta = hashMapOf(
                                     "chatId" to chatId,
-                                    "renterId" to (if (senderId == ownerId) chatId.substringBefore("_") else senderId),
+                                    "participants" to listOf(resolvedRenterId, ownerId).distinct(),
+                                    "renterId" to resolvedRenterId,
                                     "ownerId" to ownerId,
                                     "ownerName" to ownerName,
                                     "propertyTitle" to propertyTitle,
                                     "propertyPrice" to propertyPrice,
                                     "propertyImage" to propertyImage,
-                                    "renterName" to (currentUser?.fullName ?: "Renter"),
+                                    "renterName" to (if (senderId == resolvedRenterId) signedInUser.fullName else "Renter"),
                                     "lastMessage" to userMessage,
-                                    "timestamp" to System.currentTimeMillis()
+                                    "timestamp" to now
                                 )
                                 firestore.collection("chats").document(chatId).set(chatMeta, com.google.firebase.firestore.SetOptions.merge())
 
