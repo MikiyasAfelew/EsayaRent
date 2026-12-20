@@ -5,6 +5,7 @@ import type { Env } from "./types";
 interface AuthAccount {
   localId?: string;
   disabled?: boolean;
+  createdAt?: string;
 }
 
 function requireUid(uid: string): string {
@@ -71,4 +72,35 @@ export async function getAuthUserDisabled(env: Env, uid: string): Promise<boolea
     throw new WorkerError("NOT_FOUND", 404, "Auth user not found.");
   }
   return account.disabled === true;
+}
+
+/** Batch-reads Firebase Auth account creation timestamps (epoch ms) for the given UIDs. */
+export async function getAuthUsersCreatedAt(
+  env: Env,
+  uids: string[],
+): Promise<Map<string, number>> {
+  const result = new Map<string, number>();
+  const cleanUids = Array.from(
+    new Set(
+      uids
+        .map((id) => (typeof id === "string" ? id.trim() : ""))
+        .filter((id) => id.length > 0 && !id.includes("/") && !id.includes("?") && !id.includes("#")),
+    ),
+  );
+  const BATCH_SIZE = 100;
+  for (let i = 0; i < cleanUids.length; i += BATCH_SIZE) {
+    const chunk = cleanUids.slice(i, i + BATCH_SIZE);
+    const body = await postIdentityToolkit<{ users?: AuthAccount[] }>(env, "/accounts:lookup", {
+      localId: chunk,
+    });
+    const users = Array.isArray(body.users) ? body.users : [];
+    for (const account of users) {
+      if (!account.localId || !account.createdAt) continue;
+      const ms = Number(account.createdAt);
+      if (Number.isFinite(ms) && ms > 0) {
+        result.set(account.localId, ms);
+      }
+    }
+  }
+  return result;
 }

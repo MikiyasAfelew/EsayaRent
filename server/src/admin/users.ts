@@ -6,7 +6,7 @@ import {
   successEnvelope,
 } from "../errors";
 import { createFirestoreClient } from "../firebase";
-import { setAuthUserDisabled } from "../firebaseAuth";
+import { getAuthUsersCreatedAt, setAuthUserDisabled } from "../firebaseAuth";
 import {
   ADMIN_LIST_LIMIT,
   boolField,
@@ -36,6 +36,29 @@ function roleFor(document: FirestoreDocument): AdminUserListItem["role"] {
   return "RENTER";
 }
 
+function parseTimestampMs(value: unknown): number {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric) && numeric > 0) return numeric;
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
+
+function createdAtFor(document: FirestoreDocument): number {
+  return (
+    parseTimestampMs(document.createdAt) ||
+    parseTimestampMs(document.joinedAt) ||
+    parseTimestampMs(document.created_at) ||
+    numberField(document, "createdAt") ||
+    numberField(document, "joinedAt")
+  );
+}
+
 function toUserItem(id: string, data: FirestoreDocument): AdminUserListItem {
   const role = roleFor(data);
   return {
@@ -47,7 +70,7 @@ function toUserItem(id: string, data: FirestoreDocument): AdminUserListItem {
     isOwner: role === "OWNER" || data.isOwner === true,
     verificationLevel: stringField(data, "verificationLevel") || "BASIC",
     disabled: boolField(data, "disabled"),
-    createdAt: numberField(data, "createdAt"),
+    createdAt: createdAtFor(data),
   };
 }
 
@@ -86,9 +109,25 @@ export async function handleAdminUsers(
 
     const firestore = createFirestoreClient(env);
     const rows = await firestore.queryCollection("users", { limit: ADMIN_LIST_LIMIT });
-    const allUsers = rows
-      .map(({ id, data }) => toUserItem(id, data))
-      .sort((a, b) => b.createdAt - a.createdAt || a.fullName.localeCompare(b.fullName));
+    const allUsers = rows.map(({ id, data }) => toUserItem(id, data));
+
+    const missingCreatedAtUids = allUsers
+      .filter((user) => !user.createdAt)
+      .map((user) => user.uid);
+    if (missingCreatedAtUids.length > 0) {
+      try {
+        const authDates = await getAuthUsersCreatedAt(env, missingCreatedAtUids);
+        for (const user of allUsers) {
+          if (!user.createdAt) {
+            user.createdAt = authDates.get(user.uid) ?? 0;
+          }
+        }
+      } catch {
+        // Keep Firestore timestamps if Auth lookup is temporarily unavailable.
+      }
+    }
+
+    allUsers.sort((a, b) => b.createdAt - a.createdAt || a.fullName.localeCompare(b.fullName));
 
     const users = allUsers.filter((user) => {
       return matchesRole(user, role) && matchesStatus(user, status) && matchesSearch(user, q);
