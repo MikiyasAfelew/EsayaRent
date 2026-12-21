@@ -130,6 +130,7 @@ fun MyBookingsScreen(
     } else {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
                     CenterAlignedTopAppBar(
@@ -232,11 +233,6 @@ fun MyBookingsScreen(
                 onDismiss = viewModel::dismissReviewDialog
             )
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.BottomCenter)
-        )
     }
 }
 

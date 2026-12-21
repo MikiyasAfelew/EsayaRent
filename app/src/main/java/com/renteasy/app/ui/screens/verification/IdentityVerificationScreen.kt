@@ -71,8 +71,8 @@ fun IdentityVerificationScreen(
     // Track which slot is being picked
     var pickingSlot by remember { mutableStateOf("") }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var linkedTelebirrPhone by remember(currentUser?.phoneNumber) {
-        mutableStateOf(currentUser?.phoneNumber?.takeIf { it.isNotBlank() })
+    var linkedTelebirrPhone by remember(currentUser?.phone) {
+        mutableStateOf(currentUser?.phone?.takeIf { it.isNotBlank() })
     }
     var showTelebirrDialog by remember { mutableStateOf(false) }
     var telebirrInput by remember(linkedTelebirrPhone) {
@@ -514,7 +514,7 @@ fun IdentityVerificationScreen(
                             com.google.firebase.firestore.FirebaseFirestore.getInstance()
                                 .collection("users")
                                 .document(uid)
-                                .update("phoneNumber", cleaned)
+                                .update("phone", cleaned)
                         }
                         linkedTelebirrPhone = cleaned
                         showTelebirrDialog = false

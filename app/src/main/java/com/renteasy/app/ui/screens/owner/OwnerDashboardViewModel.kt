@@ -51,7 +51,7 @@ class OwnerDashboardViewModel @Inject constructor(
         .map { bookings ->
             val gross = bookings.filter {
                 (it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.COMPLETED) &&
-                    it.paymentStatus == com.renteasy.app.domain.model.PaymentStatus.PAID
+                    it.paymentStatus == com.renteasy.app.domain.model.PaymentStatus.SUCCESS
             }.sumOf { it.totalPrice }
             // Deduct 3% RentEasy system cut — owner receives 97%
             (gross * 0.97).toInt()
