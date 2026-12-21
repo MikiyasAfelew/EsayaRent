@@ -48,9 +48,11 @@ fun ProfileScreen(
     onNavigateToBookings: () -> Unit = {},
     onNavigateToAboutSupport: () -> Unit = {},
     onNavigateToMessages: () -> Unit = {},
+    onNavigateToPaymentMethods: () -> Unit = {},
     viewModel: AuthViewModel = hiltViewModel(),
     bookingsViewModel: com.renteasy.app.ui.screens.bookings.MyBookingsViewModel = hiltViewModel(),
-    ownerViewModel: com.renteasy.app.ui.screens.owner.OwnerDashboardViewModel = hiltViewModel()
+    ownerViewModel: com.renteasy.app.ui.screens.owner.OwnerDashboardViewModel = hiltViewModel(),
+    savedHomesViewModel: com.renteasy.app.ui.screens.saved.SavedHomesViewModel = hiltViewModel()
 ) {
     val currentUser by viewModel.currentUser.collectAsState(initial = null)
     val uriHandler = LocalUriHandler.current
@@ -59,6 +61,7 @@ fun ProfileScreen(
     val scrollState = rememberScrollState()
     val isOwner = currentUser?.isOwner == true
     val myBookings by bookingsViewModel.renterBookings.collectAsState()
+    val savedHomes by savedHomesViewModel.savedProperties.collectAsState()
     val ownerEarnings by ownerViewModel.totalEarnings.collectAsState()
     val ownerOccupancy by ownerViewModel.occupancyRate.collectAsState()
 
@@ -185,7 +188,7 @@ fun ProfileScreen(
                         StatBox(Modifier.weight(1f), "$ownerOccupancy%", "Occupancy")
                     } else {
                         StatBox(Modifier.weight(1f), myBookings.size.toString(), "Bookings")
-                        StatBox(Modifier.weight(1f), "0", "Saved") // TBD
+                        StatBox(Modifier.weight(1f), savedHomes.size.toString(), "Saved")
                     }
                 }
             }
@@ -198,7 +201,7 @@ fun ProfileScreen(
                 ProfileMenuSection(title = "Owner Control Panel") {
                     MenuRow(Icons.Outlined.AddBusiness, "Add New Property", onClick = onAddProperty)
                     MenuRow(Icons.Outlined.HomeWork, "My Listings", onClick = onNavigateToMyListings)
-                    MenuRow(Icons.Outlined.Analytics, "Earnings & Insights")
+                    MenuRow(Icons.Outlined.Analytics, "Earnings & Insights", onClick = onNavigateToBookings)
                     MenuRow(Icons.AutoMirrored.Outlined.ContactSupport, "Owner Support", onClick = onNavigateToAboutSupport)
                 }
             } else {
@@ -254,6 +257,15 @@ fun ProfileScreen(
                         }
                     )
                 }
+                MenuRow(
+                    icon = Icons.Outlined.CreditCard,
+                    label = "Payment Methods",
+                    onClick = {
+                        if (currentUser == null) showSignInPrompt = true
+                        else onNavigateToPaymentMethods()
+                    },
+                    badge = if (currentUser == null) { { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp)) } } else null
+                )
                 MenuRow(
                     icon = Icons.Outlined.VerifiedUser,
                     label = "Identity Verification",

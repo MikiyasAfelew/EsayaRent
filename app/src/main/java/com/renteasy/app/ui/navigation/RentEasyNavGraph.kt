@@ -276,6 +276,9 @@ fun RentEasyNavGraph(
                 },
                 onNavigateToMessages = {
                     navController.navigate(Screen.Messages.route)
+                },
+                onNavigateToPaymentMethods = {
+                    navController.navigate(Screen.PaymentMethods.route)
                 }
             )
         }
@@ -389,7 +392,9 @@ fun RentEasyNavGraph(
         composable(Screen.VerificationStatus.route) {
             VerificationStatusScreen(
                 onBack = { navController.popBackStack() },
-                onContactSupport = { /* Action */ }
+                onContactSupport = {
+                    navController.navigate(Screen.AboutSupport.route)
+                }
             )
         }
 
