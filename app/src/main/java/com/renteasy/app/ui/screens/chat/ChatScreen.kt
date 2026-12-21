@@ -477,17 +477,30 @@ fun ChatListScreen(
         }
     }
 
+    var showSearch by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        "Messages",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
+                    if (showSearch) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search messages...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Text(
+                            "Messages",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -496,8 +509,15 @@ fun ChatListScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 actions = {
-                    IconButton(onClick = {}) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onBackground)
+                    IconButton(onClick = {
+                        showSearch = !showSearch
+                        if (!showSearch) searchQuery = ""
+                    }) {
+                        Icon(
+                            if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = if (showSearch) "Close search" else "Search",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
                     }
                 }
             )
@@ -572,12 +592,23 @@ fun ChatListScreen(
                     )
                 }
             } else {
+                val visibleConversations = remember(conversations.toList(), searchQuery) {
+                    val q = searchQuery.trim().lowercase()
+                    if (q.isBlank()) conversations
+                    else conversations.filter { chat ->
+                        val ownerName = (chat["ownerName"] as? String).orEmpty().lowercase()
+                        val renterName = (chat["renterName"] as? String).orEmpty().lowercase()
+                        val title = (chat["propertyTitle"] as? String).orEmpty().lowercase()
+                        val last = (chat["lastMessage"] as? String).orEmpty().lowercase()
+                        ownerName.contains(q) || renterName.contains(q) || title.contains(q) || last.contains(q)
+                    }
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(conversations) { chat ->
+                    items(visibleConversations) { chat ->
                         val ownerId = chat["ownerId"] as? String ?: ""
                         val renterId = chat["renterId"] as? String ?: ""
                         val ownerName = chat["ownerName"] as? String ?: "Owner"

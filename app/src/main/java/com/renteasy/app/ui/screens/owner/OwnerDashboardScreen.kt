@@ -375,15 +375,7 @@ fun OwnerDashboardScreen(
 fun OwnerTopBar() {
     TopAppBar(
         title = { Text("RentEasy", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black) },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        actions = {
-            IconButton(onClick = { }) {
-                Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onBackground)
-            }
-            IconButton(onClick = { }) {
-                Icon(Icons.Outlined.LocationOn, contentDescription = "Location", tint = MaterialTheme.colorScheme.onBackground)
-            }
-        }
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
     )
 }
 
