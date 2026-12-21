@@ -46,6 +46,7 @@ fun PropertyDetailScreen(
     propertyId: String,
     onBack: () -> Unit,
     onBookNow: () -> Unit,
+    onPayAndBook: () -> Unit = {},
     onMessageClick: (String, String, String, String, String) -> Unit,
     onNavigateToVerification: () -> Unit,
     onSignInRequired: () -> Unit = {},
@@ -427,55 +428,96 @@ fun PropertyDetailScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                Button(
-                    onClick = {
-                        if (isGuest) {
-                            showSignInPrompt = true
-                        } else {
-                            val user = currentUser
-                            if (user != null) {
-                                when (user.verificationLevel) {
-                                    com.renteasy.app.domain.model.UserVerificationLevel.FULLY_VERIFIED,
-                                    com.renteasy.app.domain.model.UserVerificationLevel.ID_VERIFIED -> {
-                                        viewModel.sendFreeBookingRequest(
-                                            onSuccess = {
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    "Booking request sent! The owner will respond soon.",
-                                                    android.widget.Toast.LENGTH_LONG
-                                                ).show()
-                                                onBookNow()
-                                            },
-                                            onError = { msg ->
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    msg,
-                                                    android.widget.Toast.LENGTH_LONG
-                                                ).show()
-                                            }
-                                        )
-                                    }
-                                    com.renteasy.app.domain.model.UserVerificationLevel.PENDING_REVIEW -> {
-                                        showPendingDialog = true
-                                    }
-                                    else -> {
-                                        showVerificationDialog = true
-                                    }
+                val handleVerifiedAction: (() -> Unit) -> Unit = { verifiedAction ->
+                    if (isGuest) {
+                        showSignInPrompt = true
+                    } else {
+                        val user = currentUser
+                        if (user != null) {
+                            when (user.verificationLevel) {
+                                com.renteasy.app.domain.model.UserVerificationLevel.FULLY_VERIFIED,
+                                com.renteasy.app.domain.model.UserVerificationLevel.ID_VERIFIED -> verifiedAction()
+                                com.renteasy.app.domain.model.UserVerificationLevel.PENDING_REVIEW -> {
+                                    showPendingDialog = true
+                                }
+                                else -> {
+                                    showVerificationDialog = true
                                 }
                             }
                         }
-                    },
-                    enabled = isBookable,
-                    modifier = Modifier.fillMaxWidth().height(60.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = buttonColor,
-                        disabledContainerColor = Color(0xFF374151),
-                        contentColor = Color.White,
-                        disabledContentColor = Color.LightGray
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Text(buttonText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (isBookable) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                handleVerifiedAction {
+                                    viewModel.sendFreeBookingRequest(
+                                        onSuccess = {
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "Booking request sent! The owner will respond soon.",
+                                                android.widget.Toast.LENGTH_LONG
+                                            ).show()
+                                            onBookNow()
+                                        },
+                                        onError = { msg ->
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                msg,
+                                                android.widget.Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(60.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text(
+                                text = "Request (Free)",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Button(
+                            onClick = { handleVerifiedAction(onPayAndBook) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(60.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = buttonColor,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Text(
+                                text = "Pay & Book",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = {},
+                        enabled = false,
+                        modifier = Modifier.fillMaxWidth().height(60.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = buttonColor,
+                            disabledContainerColor = Color(0xFF374151),
+                            contentColor = Color.White,
+                            disabledContentColor = Color.LightGray
+                        ),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text(buttonText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

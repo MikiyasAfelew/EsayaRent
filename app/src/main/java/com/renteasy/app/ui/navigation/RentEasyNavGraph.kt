@@ -209,16 +209,33 @@ fun RentEasyNavGraph(
 
         // --- Shared Flow ---
         composable(Screen.Bookings.route) {
-            MyBookingsScreen(
-                onSignInRequired = {
-                    navController.navigate(Screen.Login.route) {
-                        popUpTo(0) { inclusive = true }
+            val user by authViewModel.currentUser.collectAsState()
+            if (user?.isOwner == true) {
+                OwnerDashboardScreen(
+                    onAddListing = { navController.navigate(Screen.AddProperty.route) },
+                    onNavigateToVerification = {
+                        if (user != null && user!!.verificationLevel != com.renteasy.app.domain.model.UserVerificationLevel.BASIC) {
+                            navController.navigate(Screen.VerificationStatus.route)
+                        } else {
+                            navController.navigate(Screen.IdentityVerification.route)
+                        }
+                    },
+                    onNavigateToMyListings = {
+                        navController.navigate(Screen.MyListings.route)
                     }
-                },
-                onContactOwner = { ownerId, ownerName, title, price, image ->
-                    navController.navigate(Screen.Chat.createRoute(ownerId, ownerName, title, price, image))
-                }
-            )
+                )
+            } else {
+                MyBookingsScreen(
+                    onSignInRequired = {
+                        navController.navigate(Screen.Login.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    },
+                    onContactOwner = { ownerId, ownerName, title, price, image ->
+                        navController.navigate(Screen.Chat.createRoute(ownerId, ownerName, title, price, image))
+                    }
+                )
+            }
         }
         
         composable(Screen.Profile.route) {
@@ -291,6 +308,9 @@ fun RentEasyNavGraph(
                     navController.navigate(Screen.Bookings.route) {
                         launchSingleTop = true
                     }
+                },
+                onPayAndBook = {
+                    navController.navigate(Screen.Checkout.createRoute(propertyId))
                 },
                 onMessageClick = { ownerId, ownerName, title, price, image ->
                     navController.navigate(Screen.Chat.createRoute(ownerId, ownerName, title, price, image))

@@ -93,8 +93,31 @@ export async function handleBookingStatus(
     }
   }
 
-  const updatedAt = new Date().toISOString();
   const propertyId = typeof booking.propertyId === "string" ? booking.propertyId.trim() : "";
+  if (status === "CONFIRMED" && propertyId && DOCUMENT_ID_PATTERN.test(propertyId)) {
+    const existingBookings = await firestore.queryCollection("bookings", {
+      whereEquals: { field: "propertyId", value: propertyId },
+      limit: 200,
+    });
+    const targetStart = typeof booking.checkInDate === "number" ? booking.checkInDate : null;
+    const targetEnd = typeof booking.checkOutDate === "number" ? booking.checkOutDate : null;
+    const hasOverlap = existingBookings.some((other) => {
+      if (other.id === id) return false;
+      const otherStatus = typeof other.data.status === "string" ? other.data.status.toUpperCase() : "";
+      if (otherStatus !== "CONFIRMED" && otherStatus !== "COMPLETED") return false;
+      const otherStart = typeof other.data.checkInDate === "number" ? other.data.checkInDate : null;
+      const otherEnd = typeof other.data.checkOutDate === "number" ? other.data.checkOutDate : null;
+      if (targetStart !== null && targetEnd !== null && otherStart !== null && otherEnd !== null) {
+        return targetStart < otherEnd && otherStart < targetEnd;
+      }
+      return true;
+    });
+    if (hasOverlap) {
+      throw notEligible("This property already has a confirmed booking for the selected dates.");
+    }
+  }
+
+  const updatedAt = new Date().toISOString();
   const propertyTitle = typeof booking.propertyTitle === "string" ? booking.propertyTitle : "your booking";
   const patches: Array<{ path: string; data: FirestoreDocument }> = [
     {
@@ -152,51 +175,6 @@ export async function handleBookingStatus(
       try {
         await enqueueNotification(env, notifPayload);
       } catch {
-      }
-    }
-  }
-
-  if (propertyId && DOCUMENT_ID_PATTERN.test(propertyId)) {
-    if (status === "CONFIRMED") {
-      patches.push({
-        path: `properties/${propertyId}`,
-        data: { status: "RESERVED", updatedAt: Date.now() },
-      });
-    } else if (status === "CANCELLED" && currentStatus === "CONFIRMED") {
-      const property = await firestore.getDocument(`properties/${propertyId}`);
-      if (property && String(property.status || "").toUpperCase() === "RESERVED") {
-        patches.push({
-          path: `properties/${propertyId}`,
-          data: { status: "APPROVED", updatedAt: Date.now() },
-        });
-      }
-    }
-  }
-
-  await firestore.commitPatches(patches);
-
-  if (renterId) {
-    const title = status === "CONFIRMED"
-      ? `RentEasy: Booking accepted (${propertyTitle})`
-      : `RentEasy: Booking cancelled (${propertyTitle})`;
-    const message = status === "CONFIRMED"
-      ? `The owner accepted your request for "${propertyTitle}".`
-      : `Your booking request for "${propertyTitle}" was cancelled.`;
-    const notifPayload = {
-      userId: renterId,
-      eventType: "BOOKING_STATUS" as const,
-      title,
-      body: message,
-      data: { bookingId: id, status, sender: "RentEasy" },
-    };
-    try {
-      const res = await sendFcmNotification(env, notifPayload);
-      if (res.sent === 0) await enqueueNotification(env, notifPayload);
-    } catch {
-      try {
-        await enqueueNotification(env, notifPayload);
-      } catch {
-        // Booking status update already committed.
       }
     }
   }

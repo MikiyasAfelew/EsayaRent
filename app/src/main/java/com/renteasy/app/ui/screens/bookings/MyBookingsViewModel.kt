@@ -89,12 +89,24 @@ class MyBookingsViewModel @Inject constructor(
         }
     }
 
+    private val _actionMessage = MutableStateFlow<String?>(null)
+    val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    fun clearActionMessage() {
+        _actionMessage.value = null
+    }
+
     fun cancelBooking(bookingId: String) {
         viewModelScope.launch {
-            bookingRepository.updateBookingStatus(
+            val result = bookingRepository.updateBookingStatus(
                 id = bookingId,
                 status = BookingStatus.CANCELLED
             )
+            _actionMessage.value = if (result.isSuccess) {
+                "Booking cancelled."
+            } else {
+                result.exceptionOrNull()?.message ?: "Could not cancel booking."
+            }
         }
     }
 
