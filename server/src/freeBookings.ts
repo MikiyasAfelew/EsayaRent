@@ -43,6 +43,14 @@ export async function handleCreateBookingRequest(
     }
 
     const firestore = createFirestoreClient(env);
+    const renter = await firestore.getDocument(`users/${auth.uid}`);
+    const verificationLevel = typeof renter?.verificationLevel === "string"
+      ? renter.verificationLevel.toUpperCase()
+      : "BASIC";
+    if (verificationLevel !== "ID_VERIFIED" && verificationLevel !== "FULLY_VERIFIED") {
+      throw new ForbiddenError("Identity verification is required before requesting a booking.");
+    }
+
     const property = await firestore.getDocument(`properties/${propertyId}`);
     if (!property) throw new NotFoundError("Property not found.");
 
