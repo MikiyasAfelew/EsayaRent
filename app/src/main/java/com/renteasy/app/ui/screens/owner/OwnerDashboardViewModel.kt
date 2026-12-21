@@ -49,8 +49,10 @@ class OwnerDashboardViewModel @Inject constructor(
 
     val totalEarnings: StateFlow<Int> = ownerBookings
         .map { bookings ->
-            val gross = bookings.filter { it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.COMPLETED }
-                .sumOf { it.totalPrice }
+            val gross = bookings.filter {
+                (it.status == BookingStatus.CONFIRMED || it.status == BookingStatus.COMPLETED) &&
+                    it.paymentStatus == com.renteasy.app.domain.model.PaymentStatus.SUCCESS
+            }.sumOf { it.totalPrice }
             // Deduct 3% RentEasy system cut — owner receives 97%
             (gross * 0.97).toInt()
         }
@@ -138,10 +140,15 @@ class OwnerDashboardViewModel @Inject constructor(
     }
 
     val pendingCount: StateFlow<Int> = ownerProperties.map { list ->
-        list.count { it.status == PropertyStatus.PENDING }
+        list.count {
+            it.status == PropertyStatus.DRAFT ||
+                it.status == PropertyStatus.PENDING ||
+                it.status == PropertyStatus.PENDING_REVIEW ||
+                it.status == PropertyStatus.CHANGES_REQUESTED
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val approvedCount: StateFlow<Int> = ownerProperties.map { list ->
-        list.count { it.status == PropertyStatus.APPROVED }
+        list.count { it.status == PropertyStatus.APPROVED || it.status == PropertyStatus.AVAILABLE }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 }

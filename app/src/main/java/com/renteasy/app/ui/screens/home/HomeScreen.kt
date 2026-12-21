@@ -132,14 +132,6 @@ fun HomeScreen(
                             inner()
                         }
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(6.dp))
-                    }
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -301,14 +293,6 @@ fun DiscoveryCard(property: Property, onClick: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
-            }
-
-            Surface(
-                color = MaterialTheme.colorScheme.background.copy(alpha = 0.5f),
-                shape = CircleShape,
-                modifier = Modifier.padding(12.dp).align(Alignment.TopEnd).size(36.dp)
-            ) {
-                Icon(Icons.Rounded.FavoriteBorder, null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(8.dp))
             }
 
             // Price Badge

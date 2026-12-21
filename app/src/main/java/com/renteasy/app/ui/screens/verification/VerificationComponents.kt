@@ -197,11 +197,23 @@ internal fun ReviewRow(label: String, uri: Uri?) {
 }
 
 @Composable
-fun TelebirrQuickVerify() {
+fun TelebirrQuickVerify(
+    linkedPhone: String? = null,
+    onClick: () -> Unit = {}
+) {
+    val isLinked = !linkedPhone.isNullOrBlank()
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().border(1.dp, TelebirrBlue.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(
+                1.dp,
+                if (isLinked) VerifiedGreen.copy(alpha = 0.45f) else TelebirrBlue.copy(alpha = 0.2f),
+                RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
     ) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(color = TelebirrBlue, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(44.dp)) {
@@ -209,10 +221,22 @@ fun TelebirrQuickVerify() {
             }
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text("Verified Telebirr Account", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Text("Link your Telebirr for faster verification & automated payments.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (isLinked) "Telebirr Account Linked" else "Verified Telebirr Account",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    if (isLinked) "Linked number: $linkedPhone" else "Link your Telebirr for faster verification & automated payments.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isLinked) VerifiedGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(
+                if (isLinked) Icons.Rounded.CheckCircle else Icons.Rounded.ChevronRight,
+                null,
+                tint = if (isLinked) VerifiedGreen else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

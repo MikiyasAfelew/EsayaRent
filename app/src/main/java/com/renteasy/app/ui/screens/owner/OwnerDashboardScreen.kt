@@ -209,14 +209,6 @@ fun OwnerDashboardScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.width(200.dp)
                     )
-                    Button(
-                        onClick = { },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surface),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                    ) {
-                        Text("View All", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    }
                 }
                 Text(
                     "Manage new inquiries for your properties",
@@ -375,15 +367,7 @@ fun OwnerDashboardScreen(
 fun OwnerTopBar() {
     TopAppBar(
         title = { Text("RentEasy", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black) },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        actions = {
-            IconButton(onClick = { }) {
-                Icon(Icons.Default.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onBackground)
-            }
-            IconButton(onClick = { }) {
-                Icon(Icons.Outlined.LocationOn, contentDescription = "Location", tint = MaterialTheme.colorScheme.onBackground)
-            }
-        }
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
     )
 }
 
@@ -538,20 +522,7 @@ fun BookingRequestItem(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Verified Renter", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            color = VerifiedGreen.copy(alpha = 0.1f),
-                            shape = RoundedCornerShape(4.dp)
-                        ) {
-                            Text(
-                                "VERIFIED",
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                color = VerifiedGreen,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Text("Renter", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     Text(booking.propertyTitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
                 }

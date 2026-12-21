@@ -1,6 +1,10 @@
 package com.renteasy.app.ui.screens.verification
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
@@ -66,16 +70,21 @@ fun IdentityVerificationScreen(
 
     // Track which slot is being picked
     var pickingSlot by remember { mutableStateOf("") }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var linkedTelebirrPhone by remember(currentUser?.phone) {
+        mutableStateOf(currentUser?.phone?.takeIf { it.isNotBlank() })
+    }
+    var showTelebirrDialog by remember { mutableStateOf(false) }
+    var telebirrInput by remember(linkedTelebirrPhone) {
+        mutableStateOf(linkedTelebirrPhone.orEmpty())
+    }
 
-    // Camera temp file URI â€” created safely
-    val cameraUri = remember {
-        try {
-            val file = File(context.cacheDir, "liveness_selfie.jpg")
-            if (!file.exists()) file.createNewFile()
-            FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-        } catch (e: Exception) {
-            null
-        }
+    fun createCameraUri(): Uri? = try {
+        val file = File(context.cacheDir, "liveness_selfie_${System.currentTimeMillis()}.jpg")
+        if (!file.exists()) file.createNewFile()
+        FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+    } catch (_: Exception) {
+        null
     }
 
     // --- Launchers ---
@@ -95,7 +104,36 @@ fun IdentityVerificationScreen(
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
-        if (success && cameraUri != null) selfieUri = cameraUri
+        if (success && pendingCameraUri != null) {
+            selfieUri = pendingCameraUri
+        }
+    }
+
+    fun launchCameraCapture() {
+        val uri = createCameraUri()
+        if (uri == null) {
+            pickingSlot = "selfie"
+            galleryLauncher.launch("image/*")
+            return
+        }
+        pendingCameraUri = uri
+        try {
+            cameraLauncher.launch(uri)
+        } catch (_: Exception) {
+            Toast.makeText(context, "Unable to open camera. Pick a selfie from gallery instead.", Toast.LENGTH_SHORT).show()
+            pickingSlot = "selfie"
+            galleryLauncher.launch("image/*")
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            Toast.makeText(context, "Camera permission is required to take a selfie.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     // --- Computed progress ---
@@ -267,12 +305,14 @@ fun IdentityVerificationScreen(
                             LivenessCardFunctional(
                                 selfieUri = selfieUri,
                                 onTakePhoto = {
-                                    if (cameraUri != null) {
-                                        cameraLauncher.launch(cameraUri)
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.CAMERA
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        launchCameraCapture()
                                     } else {
-                                        // Fallback to gallery if camera URI failed
-                                        pickingSlot = "selfie"
-                                        galleryLauncher.launch("image/*")
+                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                                     }
                                 },
                                 onPickFromGallery = {
@@ -312,7 +352,12 @@ fun IdentityVerificationScreen(
                         }
 
                         // Telebirr optional link
-                        item { TelebirrQuickVerify() }
+                        item {
+                            TelebirrQuickVerify(
+                                linkedPhone = linkedTelebirrPhone,
+                                onClick = { showTelebirrDialog = true }
+                            )
+                        }
                     }
 
                     // â”€â”€â”€ STEP 2: Review â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -435,6 +480,56 @@ fun IdentityVerificationScreen(
                 }
             }
         }
+    }
+
+    if (showTelebirrDialog) {
+        val cleaned = telebirrInput.filter { it.isDigit() || it == '+' }.trim()
+        val isValidPhone = cleaned.length >= 9
+        AlertDialog(
+            onDismissRequest = { showTelebirrDialog = false },
+            title = { Text("Link Telebirr Account", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Enter the mobile number registered with your Telebirr account.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = telebirrInput,
+                        onValueChange = { telebirrInput = it },
+                        label = { Text("Telebirr Phone Number") },
+                        placeholder = { Text("+251 912 345 678") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = isValidPhone,
+                    onClick = {
+                        val uid = currentUser?.id
+                        if (!uid.isNullOrBlank()) {
+                            com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                                .collection("users")
+                                .document(uid)
+                                .update("phone", cleaned)
+                        }
+                        linkedTelebirrPhone = cleaned
+                        showTelebirrDialog = false
+                        Toast.makeText(context, "Telebirr account linked.", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Text("Link Account")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTelebirrDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

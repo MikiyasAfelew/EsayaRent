@@ -80,9 +80,17 @@ fun ChatScreen(
 
     val firestore = remember { FirebaseFirestore.getInstance() }
     val contactPhone by contactViewModel.ownerPhone.collectAsState()
+    var chatExists by remember(chatId) { mutableStateOf(false) }
 
     LaunchedEffect(ownerId, currentUser?.id) {
         contactViewModel.load(ownerId, isAuthenticated = currentUser != null)
+    }
+
+    LaunchedEffect(chatId, currentUser?.id) {
+        if (currentUser != null) {
+            firestore.collection("chats").document(chatId).get()
+                .addOnSuccessListener { doc -> chatExists = doc.exists() }
+        }
     }
 
     val messages = remember { mutableStateListOf<Message>() }
@@ -140,14 +148,7 @@ fun ChatScreen(
                                     )
                                 }
                             }
-                            // Online indicator dot
-                            Surface(
-                                color = VerifiedGreen,
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .size(12.dp)
-                                    .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                            ) {}
+                            // Status dot removed: presence is not tracked live
                         }
                         Spacer(Modifier.width(12.dp))
                         Column {
@@ -157,21 +158,12 @@ fun ChatScreen(
                                 color = MaterialTheme.colorScheme.onBackground,
                                 fontWeight = FontWeight.Bold
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(VerifiedGreen)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    "ACTIVE NOW",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    letterSpacing = 0.5.sp
-                                )
-                            }
+                            Text(
+                                propertyTitle.ifBlank { "Direct Chat" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
                         }
                     }
                 },
@@ -187,7 +179,6 @@ fun ChatScreen(
                             Icon(Icons.Rounded.Call, "Call", tint = MaterialTheme.colorScheme.onBackground)
                         }
                     }
-                    IconButton(onClick = { }) { Icon(Icons.Outlined.MoreVert, null, tint = MaterialTheme.colorScheme.onBackground) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
@@ -287,13 +278,6 @@ fun ChatScreen(
                     modifier = Modifier.fillMaxWidth().padding(16.dp).navigationBarsPadding(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = { },
-                        modifier = Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape)
-                    ) {
-                        Icon(Icons.Rounded.Add, null, tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Spacer(Modifier.width(12.dp))
                     TextField(
                         value = messageText,
                         onValueChange = { messageText = it },
@@ -305,10 +289,7 @@ fun ChatScreen(
                             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent
-                        ),
-                        trailingIcon = {
-                            IconButton(onClick = { }) { Icon(Icons.Rounded.SentimentSatisfiedAlt, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        }
+                        )
                     )
                     Spacer(Modifier.width(12.dp))
                     IconButton(
@@ -327,68 +308,45 @@ fun ChatScreen(
                                     "senderId" to senderId,
                                     "timestamp" to now
                                 )
-                                firestore.collection("chats").document(chatId).collection("messages")
-                                    .add(msgData)
+                                messageText = ""
+
+                                val chatDocRef = firestore.collection("chats").document(chatId)
+                                val writeChatMetaTask = if (chatExists) {
+                                    chatDocRef.update(
+                                        mapOf(
+                                            "lastMessage" to userMessage,
+                                            "timestamp" to now
+                                        )
+                                    )
+                                } else {
+                                    val chatMeta = hashMapOf(
+                                        "chatId" to chatId,
+                                        "participants" to listOf(senderId, ownerId).distinct(),
+                                        "renterId" to senderId,
+                                        "ownerId" to ownerId,
+                                        "ownerName" to ownerName,
+                                        "propertyTitle" to propertyTitle,
+                                        "propertyPrice" to propertyPrice,
+                                        "propertyImage" to propertyImage,
+                                        "renterName" to signedInUser.fullName,
+                                        "lastMessage" to userMessage,
+                                        "timestamp" to now
+                                    )
+                                    chatDocRef.set(chatMeta, com.google.firebase.firestore.SetOptions.merge())
+                                }
+
+                                writeChatMetaTask
+                                    .addOnSuccessListener {
+                                        chatExists = true
+                                        chatDocRef.collection("messages")
+                                            .add(msgData)
+                                            .addOnFailureListener {
+                                                android.widget.Toast.makeText(context, "Could not send message. Please try again.", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                    }
                                     .addOnFailureListener {
                                         android.widget.Toast.makeText(context, "Could not send message. Please try again.", android.widget.Toast.LENGTH_SHORT).show()
                                     }
-
-                                val ids = chatId.split("_").filter { it.isNotBlank() }
-                                val resolvedRenterId = if (senderId == ownerId) {
-                                    ids.firstOrNull { it != ownerId } ?: senderId
-                                } else senderId
-                                val chatMeta = hashMapOf(
-                                    "chatId" to chatId,
-                                    "participants" to listOf(resolvedRenterId, ownerId).distinct(),
-                                    "renterId" to resolvedRenterId,
-                                    "ownerId" to ownerId,
-                                    "ownerName" to ownerName,
-                                    "propertyTitle" to propertyTitle,
-                                    "propertyPrice" to propertyPrice,
-                                    "propertyImage" to propertyImage,
-                                    "renterName" to (if (senderId == resolvedRenterId) signedInUser.fullName else "Renter"),
-                                    "lastMessage" to userMessage,
-                                    "timestamp" to now
-                                )
-                                firestore.collection("chats").document(chatId).set(chatMeta, com.google.firebase.firestore.SetOptions.merge())
-
-                                messageText = ""
-
-                                // Trigger AI auto-reply only for demo owners
-                                if (ownerId == "1" || ownerId == "2" || ownerId == "3") {
-                                    scope.launch {
-                                        isOwnerTyping = true
-                                        delay(1800)
-                                        isOwnerTyping = false
-
-                                        val query = userMessage.lowercase()
-                                        val replyText = when {
-                                            query.contains("price") || query.contains("rent") || query.contains("discount") || query.contains("negotiability") || query.contains("negotiable") ->
-                                                "I'm open to discussing the price. For a long-term lease, I can lower the monthly rent by up to 5,000 ETB! Let me know if you would like to arrange a call to finalize."
-                                            query.contains("visit") || query.contains("view") || query.contains("see") || query.contains("tomorrow") || query.contains("schedule") ->
-                                                "Absolutely, we can schedule a viewing! Does tomorrow afternoon around 2:00 PM or 4:00 PM work for you? I can show you around myself."
-                                            query.contains("location") || query.contains("where") || query.contains("bole") || query.contains("address") || query.contains("district") ->
-                                                "The property is located in Bole, right behind Edna Mall area. It's in a very secure, premium gated compound with 24/7 security."
-                                            query.contains("hello") || query.contains("hi") || query.contains("hey") || query.contains("greetings") ->
-                                                "Hello! Yes, the property is fully ready. Feel free to ask me anything about the property, security, or lease agreement!"
-                                            else ->
-                                                "That sounds great! Let's arrange a quick phone call to discuss the final details and set up the rent agreement."
-                                        }
-
-                                        val replyData = hashMapOf(
-                                            "text" to replyText,
-                                            "senderId" to ownerId,
-                                            "timestamp" to System.currentTimeMillis()
-                                        )
-                                        firestore.collection("chats").document(chatId).collection("messages").add(replyData)
-
-                                        val replyMeta = hashMapOf(
-                                            "lastMessage" to replyText,
-                                            "timestamp" to System.currentTimeMillis()
-                                        )
-                                        firestore.collection("chats").document(chatId).set(replyMeta, com.google.firebase.firestore.SetOptions.merge())
-                                    }
-                                }
                             }
                         },
                         modifier = Modifier.background(MaterialTheme.colorScheme.primary, CircleShape)
@@ -477,17 +435,30 @@ fun ChatListScreen(
         }
     }
 
+    var showSearch by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        "Messages",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
+                    if (showSearch) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search messages...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Text(
+                            "Messages",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -496,8 +467,15 @@ fun ChatListScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 actions = {
-                    IconButton(onClick = {}) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onBackground)
+                    IconButton(onClick = {
+                        showSearch = !showSearch
+                        if (!showSearch) searchQuery = ""
+                    }) {
+                        Icon(
+                            if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = if (showSearch) "Close search" else "Search",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
                     }
                 }
             )
@@ -572,12 +550,23 @@ fun ChatListScreen(
                     )
                 }
             } else {
+                val visibleConversations = remember(conversations.toList(), searchQuery) {
+                    val q = searchQuery.trim().lowercase()
+                    if (q.isBlank()) conversations
+                    else conversations.filter { chat ->
+                        val ownerName = (chat["ownerName"] as? String).orEmpty().lowercase()
+                        val renterName = (chat["renterName"] as? String).orEmpty().lowercase()
+                        val title = (chat["propertyTitle"] as? String).orEmpty().lowercase()
+                        val last = (chat["lastMessage"] as? String).orEmpty().lowercase()
+                        ownerName.contains(q) || renterName.contains(q) || title.contains(q) || last.contains(q)
+                    }
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(conversations) { chat ->
+                    items(visibleConversations) { chat ->
                         val ownerId = chat["ownerId"] as? String ?: ""
                         val renterId = chat["renterId"] as? String ?: ""
                         val ownerName = chat["ownerName"] as? String ?: "Owner"

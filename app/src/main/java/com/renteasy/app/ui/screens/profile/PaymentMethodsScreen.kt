@@ -13,7 +13,7 @@ import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,6 +26,12 @@ import com.renteasy.app.ui.theme.TelebirrBlue
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PaymentMethodsScreen(onBack: () -> Unit) {
+    var selectedId by remember { mutableStateOf("telebirr") }
+    var extraMethods by remember { mutableStateOf<List<Triple<String, String, String>>>(emptyList()) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var newMethodType by remember { mutableStateOf("Telebirr") }
+    var newMethodDetails by remember { mutableStateOf("") }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -60,7 +66,8 @@ fun PaymentMethodsScreen(onBack: () -> Unit) {
                 PaymentMethodCard(
                     title = "Telebirr Account",
                     subtitle = "+251 91 **** 234",
-                    isDefault = true,
+                    isDefault = selectedId == "telebirr",
+                    onClick = { selectedId = "telebirr" },
                     iconContent = {
                         Surface(color = TelebirrBlue, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(40.dp)) {
                             Text("t", modifier = Modifier.wrapContentSize(Alignment.Center), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp)
@@ -74,19 +81,38 @@ fun PaymentMethodsScreen(onBack: () -> Unit) {
                 PaymentMethodCard(
                     title = "CBE Birr",
                     subtitle = "Account ending in 4321",
-                    isDefault = false,
+                    isDefault = selectedId == "cbe",
+                    onClick = { selectedId = "cbe" },
                     iconContent = {
                         Surface(color = Color(0xFF6B21A8), shape = RoundedCornerShape(8.dp), modifier = Modifier.size(40.dp)) {
                             Text("C", modifier = Modifier.wrapContentSize(Alignment.Center), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                         }
                     }
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(16.dp))
+            }
+
+            extraMethods.forEach { (id, title, details) ->
+                item(key = id) {
+                    PaymentMethodCard(
+                        title = title,
+                        subtitle = details,
+                        isDefault = selectedId == id,
+                        onClick = { selectedId = id },
+                        iconContent = {
+                            Surface(color = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(8.dp), modifier = Modifier.size(40.dp)) {
+                                Icon(Icons.Outlined.CreditCard, contentDescription = null, tint = Color.White, modifier = Modifier.padding(8.dp))
+                            }
+                        }
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
             }
 
             item {
+                Spacer(Modifier.height(8.dp))
                 OutlinedButton(
-                    onClick = { /* Add new method */ },
+                    onClick = { showAddDialog = true },
                     modifier = Modifier.fillMaxWidth().height(56.dp),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -97,6 +123,53 @@ fun PaymentMethodsScreen(onBack: () -> Unit) {
                 }
             }
         }
+
+        if (showAddDialog) {
+            AlertDialog(
+                onDismissRequest = { showAddDialog = false },
+                title = { Text("Add Payment Method", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Telebirr", "CBE Birr", "Chapa Card").forEach { type ->
+                                FilterChip(
+                                    selected = newMethodType == type,
+                                    onClick = { newMethodType = type },
+                                    label = { Text(type, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = newMethodDetails,
+                            onValueChange = { newMethodDetails = it },
+                            label = { Text("Phone or Account Number") },
+                            placeholder = { Text("+251 9...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = newMethodDetails.isNotBlank(),
+                        onClick = {
+                            val id = java.util.UUID.randomUUID().toString()
+                            extraMethods = extraMethods + Triple(id, newMethodType, newMethodDetails.trim())
+                            selectedId = id
+                            newMethodDetails = ""
+                            showAddDialog = false
+                        }
+                    ) {
+                        Text("Add")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -105,16 +178,21 @@ fun PaymentMethodCard(
     title: String,
     subtitle: String,
     isDefault: Boolean,
+    onClick: () -> Unit = {},
     iconContent: @Composable () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth().border(
-            width = if (isDefault) 1.dp else 0.dp,
-            color = if (isDefault) MaterialTheme.colorScheme.primary else Color.Transparent,
-            shape = RoundedCornerShape(16.dp)
-        )
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(
+                width = if (isDefault) 1.dp else 0.dp,
+                color = if (isDefault) MaterialTheme.colorScheme.primary else Color.Transparent,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier.padding(16.dp),

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.renteasy.app.domain.model.PropertyCategory
+import com.renteasy.app.ui.screens.owner.payment.rememberListingCheckoutOpener
 import com.renteasy.app.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,6 +41,9 @@ fun AddPropertyScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val openCheckout = rememberListingCheckoutOpener { message ->
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+    }
     
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents()
@@ -320,7 +324,25 @@ fun AddPropertyScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Button(
-                    onClick = { viewModel.submitProperty(onNavigateBack) },
+                    onClick = {
+                        viewModel.submitProperty { propertyId ->
+                            viewModel.startListingPayment(
+                                propertyId = propertyId,
+                                onCheckoutReady = { _, checkoutUrl, _ ->
+                                    openCheckout(checkoutUrl)
+                                    onNavigateBack()
+                                },
+                                onError = { msg ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        msg,
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                    onNavigateBack()
+                                }
+                            )
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),

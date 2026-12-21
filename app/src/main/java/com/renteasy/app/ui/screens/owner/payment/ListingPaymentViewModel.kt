@@ -57,6 +57,16 @@ class ListingPaymentViewModel @Inject constructor(
         }
     }
 
+    fun trackPayment(propertyId: String, txRef: String, amountEtb: Int) {
+        val id = propertyId.trim()
+        val ref = txRef.trim()
+        if (id.isBlank() || ref.isBlank()) return
+        paymentJob?.cancel()
+        paymentJob = viewModelScope.launch {
+            awaitPaid(id, ref, amountEtb)
+        }
+    }
+
     fun retry(openCheckout: (String) -> Unit) {
         val current = _state.value
         if (current.isBusy) return

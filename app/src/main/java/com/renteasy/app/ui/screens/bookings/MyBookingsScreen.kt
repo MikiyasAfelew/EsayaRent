@@ -44,6 +44,14 @@ fun MyBookingsScreen(
     val allBookings by viewModel.renterBookings.collectAsState()
     val reviewDialog by viewModel.reviewDialog.collectAsState()
     val reviewedBookingIds by viewModel.reviewedBookingIds.collectAsState()
+    val actionMessage by viewModel.actionMessage.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(actionMessage) {
+        val message = actionMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearActionMessage()
+    }
 
     // Filter bookings based on selected tab
     val filteredBookings = remember(allBookings, selectedTab) {
@@ -122,15 +130,11 @@ fun MyBookingsScreen(
     } else {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
                     CenterAlignedTopAppBar(
                         title = { Text("My Bookings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold) },
-                        actions = {
-                            IconButton(onClick = { }) {
-                                Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground)
-                            }
-                        },
                         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                     )
                     
@@ -266,7 +270,6 @@ fun BookingCard(
                     onClick = {
                         showCancelConfirmation = false
                         onCancelClick()
-                        android.widget.Toast.makeText(context, "Reservation Cancelled", android.widget.Toast.LENGTH_SHORT).show()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
                 ) {

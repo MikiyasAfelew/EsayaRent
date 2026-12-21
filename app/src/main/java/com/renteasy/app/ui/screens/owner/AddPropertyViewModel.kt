@@ -122,7 +122,7 @@ class AddPropertyViewModel @Inject constructor(
         }
     }
 
-    fun submitProperty(onSuccess: () -> Unit) {
+    fun submitProperty(onSuccess: (String) -> Unit) {
         val user = authRepository.currentUser.value ?: return
 
         viewModelScope.launch {
@@ -168,7 +168,8 @@ class AddPropertyViewModel @Inject constructor(
 
             val result = propertyRepository.addProperty(property)
             if (result.isSuccess) {
-                onSuccess()
+                _uiState.value = _uiState.value.copy(isLoading = false)
+                onSuccess(property.id)
             } else {
                 _uiState.value = _uiState.value.copy(
                     error = result.exceptionOrNull()?.message,
