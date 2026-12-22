@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +42,16 @@ fun MyBookingsScreen(
     val tabs = listOf("Active", "Past Bookings", "Canceled")
 
     val allBookings by viewModel.renterBookings.collectAsState()
+    val reviewDialog by viewModel.reviewDialog.collectAsState()
+    val reviewedBookingIds by viewModel.reviewedBookingIds.collectAsState()
+    val actionMessage by viewModel.actionMessage.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(actionMessage) {
+        val message = actionMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearActionMessage()
+    }
 
     // Filter bookings based on selected tab
     val filteredBookings = remember(allBookings, selectedTab) {
@@ -119,15 +130,11 @@ fun MyBookingsScreen(
     } else {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
                     CenterAlignedTopAppBar(
                         title = { Text("My Bookings", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold) },
-                        actions = {
-                            IconButton(onClick = { }) {
-                                Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground)
-                            }
-                        },
                         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                     )
                     
@@ -198,7 +205,12 @@ fun MyBookingsScreen(
                     items(filteredBookings) { booking ->
                         BookingCard(
                             booking = booking,
+                            canReview = booking.status == BookingStatus.COMPLETED &&
+                                currentUser?.id != null &&
+                                booking.userId == currentUser?.id,
+                            isReviewed = booking.id in reviewedBookingIds,
                             onCancelClick = { viewModel.cancelBooking(booking.id) },
+                            onReviewClick = { viewModel.openReviewDialog(booking) },
                             onContactOwner = onContactOwner
                         )
                         Spacer(Modifier.height(16.dp))
@@ -211,13 +223,26 @@ fun MyBookingsScreen(
                 }
             }
         }
+
+        reviewDialog?.let { dialog ->
+            RatingDialog(
+                state = dialog,
+                onRatingSelected = viewModel::updateReviewRating,
+                onCommentChanged = viewModel::updateReviewComment,
+                onSubmit = viewModel::submitReview,
+                onDismiss = viewModel::dismissReviewDialog
+            )
+        }
     }
 }
 
 @Composable
 fun BookingCard(
     booking: Booking,
+    canReview: Boolean,
+    isReviewed: Boolean,
     onCancelClick: () -> Unit,
+    onReviewClick: () -> Unit,
     onContactOwner: (String, String, String, String, String) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -245,7 +270,6 @@ fun BookingCard(
                     onClick = {
                         showCancelConfirmation = false
                         onCancelClick()
-                        android.widget.Toast.makeText(context, "Reservation Cancelled", android.widget.Toast.LENGTH_SHORT).show()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Red)
                 ) {
@@ -425,26 +449,51 @@ fun BookingCard(
                     }
                 }
             } else if (booking.status == BookingStatus.COMPLETED) {
-                Spacer(Modifier.height(20.dp))
-                var showRatingDialog by remember { mutableStateOf(false) }
-                
-                if (showRatingDialog) {
-                    RatingDialog(booking = booking, onDismiss = { showRatingDialog = false })
-                }
-                
-                Button(
-                    onClick = { showRatingDialog = true },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                if (canReview) {
+                    Spacer(Modifier.height(20.dp))
+                    Button(
+                        onClick = onReviewClick,
+                        enabled = !isReviewed,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("review_action_${booking.id}"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        shape = RoundedCornerShape(8.dp)
                     ) {
-                        Icon(Icons.Rounded.Star, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Rate Property & Stay", color = Color.White, fontWeight = FontWeight.Bold)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isReviewed) {
+                                    Icons.Rounded.CheckCircle
+                                } else {
+                                    Icons.Rounded.Star
+                                },
+                                contentDescription = null,
+                                tint = if (isReviewed) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    Color.White
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isReviewed) "Review Submitted" else "Rate Property & Stay",
+                                color = if (isReviewed) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    Color.White
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -462,7 +511,7 @@ fun ReceiptDialog(
     val startDateStr = dateFormatter.format(Date(booking.startDate))
     val endDateStr = dateFormatter.format(Date(booking.endDate))
     
-    val basePrice = (booking.totalPrice * 0.95).toInt()
+    val basePrice = (booking.totalPrice * 0.97).toInt()
     val serviceFee = booking.totalPrice - basePrice
 
     AlertDialog(
@@ -566,7 +615,7 @@ fun ReceiptDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("RentEasy System Cut (5%)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                    Text("RentEasy System Cut (3%)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                     Text("$serviceFee ETB", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                 }
                 Spacer(Modifier.height(8.dp))
@@ -709,18 +758,19 @@ fun RentPaymentReminderCard(booking: Booking) {
 
 @Composable
 fun RatingDialog(
-    booking: Booking,
+    state: ReviewDialogState,
+    onRatingSelected: (Int) -> Unit,
+    onCommentChanged: (String) -> Unit,
+    onSubmit: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var rating by remember { mutableStateOf(5) }
-    var comment by remember { mutableStateOf("") }
+    val isLocked = state.isSubmitting || state.isSuccess || state.isDuplicate
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!state.isSubmitting) onDismiss() },
         title = {
             Text(
-                "Rate Your Stay",
+                text = if (state.isSuccess) "Review Submitted" else "Rate Your Stay",
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -730,54 +780,181 @@ fun RatingDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    "How was your stay at ${booking.propertyTitle}?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (i in 1..5) {
-                        Icon(
-                            imageVector = Icons.Rounded.Star,
-                            contentDescription = null,
-                            tint = if (i <= rating) Color(0xFFFFC107) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f),
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clickable { rating = i }
-                        )
+                if (state.isSuccess) {
+                    Surface(
+                        color = VerifiedGreen.copy(alpha = 0.12f),
+                        shape = CircleShape,
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = VerifiedGreen,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Thanks for reviewing ${state.propertyTitle}.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Your verified review is now live on the listing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VerifiedGreen,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                } else {
+                    Text(
+                        "How was your stay at ${state.propertyTitle}?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        for (i in 1..5) {
+                            IconButton(
+                                onClick = { onRatingSelected(i) },
+                                enabled = !isLocked,
+                                modifier = Modifier.testTag("review_star_$i")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = if (i == 1) "1 star" else "$i stars",
+                                    tint = if (i <= state.rating) {
+                                        Color(0xFFFFC107)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = state.comment,
+                        onValueChange = onCommentChanged,
+                        enabled = !isLocked,
+                        label = { Text("Write your review (optional)") },
+                        placeholder = { Text("Share your experience with other renters...") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("review_comment"),
+                        minLines = 3,
+                        shape = RoundedCornerShape(12.dp),
+                        supportingText = {
+                            Text("${state.comment.length}/$REVIEW_COMMENT_MAX_LENGTH")
+                        }
+                    )
+                    if (state.isSubmitting) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Submitting review...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (state.error != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Error,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    state.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = comment,
-                    onValueChange = { comment = it },
-                    label = { Text("Write your review (optional)") },
-                    placeholder = { Text("Share your experience with other renters...") },
-                    modifier = Modifier.fillMaxWidth().height(100.dp),
-                    shape = RoundedCornerShape(12.dp)
-                )
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    onDismiss()
-                    android.widget.Toast.makeText(context, "Thank you! Your stay rating has been submitted.", android.widget.Toast.LENGTH_LONG).show()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Submit Review", color = Color.White)
+            when {
+                state.isSuccess -> {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Done", color = Color.White)
+                    }
+                }
+                state.isDuplicate -> {
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Close", color = Color.White)
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = onSubmit,
+                        enabled = !state.isSubmitting && state.rating in 1..5,
+                        modifier = Modifier.testTag("review_submit"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (state.isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Submitting...", color = Color.White)
+                        } else {
+                            Text("Submit Review", color = Color.White)
+                        }
+                    }
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
+            if (!state.isSuccess && !state.isDuplicate) {
+                TextButton(onClick = onDismiss, enabled = !state.isSubmitting) {
+                    Text("Cancel")
+                }
             }
         },
         shape = RoundedCornerShape(24.dp)

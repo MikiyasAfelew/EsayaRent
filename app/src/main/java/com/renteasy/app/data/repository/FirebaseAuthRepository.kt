@@ -1,4 +1,4 @@
-package com.renteasy.app.data.repository
+﻿package com.renteasy.app.data.repository
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,7 +30,7 @@ class FirebaseAuthRepository @Inject constructor(
 
     private val _currentUser = MutableStateFlow<User?>(null)
     override val currentUser: StateFlow<User?> = _currentUser.asStateFlow()
-    
+
     override val hasUserSession: Boolean
         get() = auth.currentUser != null
 
@@ -61,23 +64,33 @@ class FirebaseAuthRepository @Inject constructor(
                 if (snapshot != null && snapshot.exists()) {
                     try {
                         val levelStr = snapshot.getString("verificationLevel") ?: "BASIC"
-                        val level = try { 
-                            UserVerificationLevel.valueOf(levelStr) 
-                        } catch (e: Exception) { 
-                            UserVerificationLevel.BASIC 
+                        val level = try {
+                            UserVerificationLevel.valueOf(levelStr)
+                        } catch (e: Exception) {
+                            UserVerificationLevel.BASIC
                         }
 
-                        val user = User(
-                            id = uid,
-                            fullName = snapshot.getString("fullName") ?: "Unknown",
-                            email = snapshot.getString("email"),
-                            phone = snapshot.getString("phone") ?: "",
-                            location = snapshot.getString("location"),
-                            avatarUrl = snapshot.getString("avatarUrl"),
-                            isOwner = snapshot.getBoolean("isOwner") ?: false,
-                            verificationLevel = level
-                        )
-                        _currentUser.value = user
+                        val firebaseUser = auth.currentUser
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            val isAdmin = try {
+                                firebaseUser?.getIdToken(false)?.await()?.claims?.get("admin") == true
+                            } catch (e: Exception) {
+                                false
+                            }
+
+                            val user = User(
+                                id = uid,
+                                fullName = snapshot.getString("fullName") ?: "Unknown",
+                                email = snapshot.getString("email"),
+                                phone = snapshot.getString("phone") ?: "",
+                                location = snapshot.getString("location"),
+                                avatarUrl = snapshot.getString("avatarUrl"),
+                                isOwner = snapshot.getBoolean("isOwner") ?: false,
+                                isAdmin = isAdmin,
+                                verificationLevel = level
+                            )
+                            _currentUser.value = user
+                        }
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }
@@ -115,7 +128,7 @@ class FirebaseAuthRepository @Inject constructor(
         return try {
             val result = auth.createUserWithEmailAndPassword(email, password).await()
             val firebaseUser = result.user ?: throw Exception("User creation failed")
-            
+
             val userMap = hashMapOf(
                 "fullName" to fullName,
                 "email" to email,
@@ -124,15 +137,15 @@ class FirebaseAuthRepository @Inject constructor(
                 "verificationLevel" to "BASIC",
                 "joinedAt" to System.currentTimeMillis()
             )
-            
+
             firestore.collection("users").document(firebaseUser.uid).set(userMap).await()
-            
+
             // Send verification email
             firebaseUser.sendEmailVerification().await()
-            
+
             // Sign out immediately so they cannot enter the app without verification
             auth.signOut()
-            
+
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -198,11 +211,11 @@ class FirebaseAuthRepository @Inject constructor(
                 finalUrl = ref.downloadUrl.await().toString()
             } catch (storageError: Exception) {
                 android.util.Log.w("FirebaseAuthRepo", "Storage upload failed, using memory-safe Base64 fallback: ${storageError.message}")
-                
+
                 // Attempt 2: Memory-safe compression & Base64 encoding
                 val maxDimension = 300
                 val resolver = context.contentResolver
-                
+
                 // Decode bounds first to prevent OutOfMemoryError
                 val options = android.graphics.BitmapFactory.Options().apply {
                     inJustDecodeBounds = true
@@ -210,7 +223,7 @@ class FirebaseAuthRepository @Inject constructor(
                 resolver.openInputStream(androidUri)?.use { input ->
                     android.graphics.BitmapFactory.decodeStream(input, null, options)
                 }
-                
+
                 var inSampleSize = 1
                 val srcWidth = options.outWidth
                 val srcHeight = options.outHeight
@@ -221,14 +234,14 @@ class FirebaseAuthRepository @Inject constructor(
                         inSampleSize *= 2
                     }
                 }
-                
+
                 val decodeOptions = android.graphics.BitmapFactory.Options().apply {
                     this.inSampleSize = inSampleSize
                 }
                 val bitmap = resolver.openInputStream(androidUri)?.use { input ->
                     android.graphics.BitmapFactory.decodeStream(input, null, decodeOptions)
                 } ?: throw Exception("Failed to decode image bitmap")
-                
+
                 val scaledBitmap = if (bitmap.width > maxDimension || bitmap.height > maxDimension) {
                     val scale = maxDimension.toFloat() / maxOf(bitmap.width, bitmap.height)
                     android.graphics.Bitmap.createScaledBitmap(
@@ -238,7 +251,7 @@ class FirebaseAuthRepository @Inject constructor(
                         true
                     )
                 } else bitmap
-                
+
                 val baos = java.io.ByteArrayOutputStream()
                 scaledBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, baos)
                 val base64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)

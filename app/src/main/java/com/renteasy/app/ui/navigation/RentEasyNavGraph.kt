@@ -38,6 +38,7 @@ import com.renteasy.app.ui.screens.welcome.WelcomeScreen
 import com.renteasy.app.ui.screens.profile.EditProfileScreen
 import com.renteasy.app.ui.screens.profile.PaymentMethodsScreen
 import com.renteasy.app.ui.screens.PlaceholderScreen
+import com.renteasy.app.ui.screens.admin.*
 import com.renteasy.app.ui.screens.saved.SavedHomesScreen
 import com.renteasy.app.ui.screens.alerts.PriceAlertsScreen
 import kotlinx.coroutines.launch
@@ -256,6 +257,9 @@ fun RentEasyNavGraph(
                 },
                 onNavigateToAboutSupport = {
                     navController.navigate(Screen.AboutSupport.route)
+                },
+                onNavigateToAdmin = {
+                    navController.navigate(Screen.AdminDashboard.route)
                 }
             )
         }
@@ -358,8 +362,83 @@ fun RentEasyNavGraph(
         composable(Screen.VerificationStatus.route) {
             VerificationStatusScreen(
                 onBack = { navController.popBackStack() },
-                onContactSupport = { /* Action */ }
+                onContactSupport = { /* Action */ },
+                onResubmit = {
+                    navController.navigate(Screen.IdentityVerification.route) {
+                        popUpTo(Screen.VerificationStatus.route) { inclusive = true }
+                    }
+                }
             )
+        }
+
+        // --- Admin Flow (Protected by custom claims) ---
+        composable(Screen.AdminDashboard.route) {
+            val user by authViewModel.currentUser.collectAsState(initial = null)
+            if (user?.isAdmin == true) {
+                AdminDashboardScreen(
+                    onBack = { navController.popBackStack() },
+                    onNavigateToVerifications = { navController.navigate(Screen.AdminVerification.route) },
+                    onNavigateToProperties = { navController.navigate(Screen.AdminProperties.route) },
+                    onNavigateToAudit = { navController.navigate(Screen.AdminAudit.route) }
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.AdminDashboard.route) { inclusive = true }
+                    }
+                }
+            }
+        }
+
+        composable(Screen.AdminVerification.route) {
+            val user by authViewModel.currentUser.collectAsState(initial = null)
+            val adminViewModel: AdminViewModel = hiltViewModel()
+            if (user?.isAdmin == true) {
+                AdminVerificationScreen(
+                    onBack = { navController.popBackStack() },
+                    viewModel = adminViewModel
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.AdminVerification.route) { inclusive = true }
+                    }
+                }
+            }
+        }
+
+        composable(Screen.AdminProperties.route) {
+            val user by authViewModel.currentUser.collectAsState(initial = null)
+            val adminViewModel: AdminViewModel = hiltViewModel()
+            if (user?.isAdmin == true) {
+                AdminPropertyModerationScreen(
+                    onBack = { navController.popBackStack() },
+                    viewModel = adminViewModel
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.AdminProperties.route) { inclusive = true }
+                    }
+                }
+            }
+        }
+
+        composable(Screen.AdminAudit.route) {
+            val user by authViewModel.currentUser.collectAsState(initial = null)
+            val adminViewModel: AdminViewModel = hiltViewModel()
+            if (user?.isAdmin == true) {
+                AdminAuditScreen(
+                    onBack = { navController.popBackStack() },
+                    viewModel = adminViewModel
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.AdminAudit.route) { inclusive = true }
+                    }
+                }
+            }
         }
 
         composable(

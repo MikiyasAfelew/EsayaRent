@@ -48,4 +48,9 @@ sealed class Screen(val route: String) {
     object Checkout : Screen("checkout/{propertyId}") {
         fun createRoute(propertyId: String) = "checkout/$propertyId"
     }
+
+    object AdminDashboard : Screen("admin_dashboard")
+    object AdminVerification : Screen("admin_verification")
+    object AdminProperties : Screen("admin_properties")
+    object AdminAudit : Screen("admin_audit")
 }

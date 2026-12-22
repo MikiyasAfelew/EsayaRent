@@ -1,0 +1,15 @@
+{
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-admin": "^13.10.0",
+    "firebase-tools": "^15.38.1"
+  },
+  "scripts": {
+    "test:firestore": "node --test tests/firestore/*.test.js",
+    "test:storage": "node --test tests/storage/*.test.js",
+    "test:rules": "npm run test:firestore && npm run test:storage",
+    "backfill:coordinates": "node scripts/backfill-property-coordinates.mjs"
+  },
+  "type": "module"
+}

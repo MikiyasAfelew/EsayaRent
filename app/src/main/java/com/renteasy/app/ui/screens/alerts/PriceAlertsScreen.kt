@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 
 data class PriceAlert(
     val id: String,
@@ -30,14 +32,39 @@ data class PriceAlert(
 fun PriceAlertsScreen(
     onNavigateBack: () -> Unit
 ) {
-    var alerts by remember {
-        mutableStateOf(
-            listOf(
-                PriceAlert("1", "Bole", 35000, true),
-                PriceAlert("2", "Kazanchis", 15000, false),
-                PriceAlert("3", "Sarbet", 25000, true)
-            )
-        )
+    val uid = remember { FirebaseAuth.getInstance().currentUser?.uid }
+    val firestore = remember { FirebaseFirestore.getInstance() }
+    val alertsRef = remember(uid) {
+        uid?.let { firestore.collection("users").document(it).collection("price_alerts") }
+    }
+
+    var alerts by remember { mutableStateOf<List<PriceAlert>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(uid != null) }
+
+    DisposableEffect(alertsRef) {
+        if (alertsRef == null) {
+            alerts = emptyList()
+            isLoading = false
+            onDispose {}
+        } else {
+            val registration = alertsRef.addSnapshotListener { snapshot, _ ->
+                isLoading = false
+                if (snapshot != null) {
+                    alerts = snapshot.documents.mapNotNull { doc ->
+                        val district = doc.getString("district")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        val maxPrice = doc.getLong("maxPrice")?.toInt() ?: return@mapNotNull null
+                        val isEnabled = doc.getBoolean("isEnabled") ?: true
+                        PriceAlert(
+                            id = doc.id,
+                            district = district,
+                            maxPrice = maxPrice,
+                            isEnabled = isEnabled
+                        )
+                    }
+                }
+            }
+            onDispose { registration.remove() }
+        }
     }
 
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -63,7 +90,18 @@ fun PriceAlertsScreen(
             )
         }
     ) { padding ->
-        if (alerts.isEmpty()) {
+        if (uid == null) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text(
+                    "Sign in to create and manage price alerts.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else if (isLoading) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else if (alerts.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                     Icon(Icons.Rounded.NotificationsNone, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(64.dp))
@@ -83,14 +121,14 @@ fun PriceAlertsScreen(
                 contentPadding = PaddingValues(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                items(alerts) { alert ->
+                items(alerts, key = { it.id }) { alert ->
                     AlertRow(
                         alert = alert,
                         onToggle = { isEnabled ->
-                            alerts = alerts.map { if (it.id == alert.id) it.copy(isEnabled = isEnabled) else it }
+                            alertsRef?.document(alert.id)?.update("isEnabled", isEnabled)
                         },
                         onDelete = {
-                            alerts = alerts.filter { it.id != alert.id }
+                            alertsRef?.document(alert.id)?.delete()
                         }
                     )
                 }
@@ -127,12 +165,15 @@ fun PriceAlertsScreen(
                     Button(
                         onClick = {
                             val price = inputMaxPrice.toIntOrNull() ?: 0
-                            if (inputDistrict.isNotBlank() && price > 0) {
-                                alerts = alerts + PriceAlert(
-                                    id = java.util.UUID.randomUUID().toString(),
-                                    district = inputDistrict.trim(),
-                                    maxPrice = price,
-                                    isEnabled = true
+                            if (inputDistrict.isNotBlank() && price > 0 && alertsRef != null) {
+                                val id = java.util.UUID.randomUUID().toString()
+                                alertsRef.document(id).set(
+                                    mapOf(
+                                        "district" to inputDistrict.trim(),
+                                        "maxPrice" to price,
+                                        "isEnabled" to true,
+                                        "createdAt" to System.currentTimeMillis()
+                                    )
                                 )
                                 showCreateDialog = false
                                 inputDistrict = ""

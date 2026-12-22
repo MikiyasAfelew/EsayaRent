@@ -46,6 +46,7 @@ fun ProfileScreen(
     onNavigateToPriceAlerts: () -> Unit = {},
     onNavigateToBookings: () -> Unit = {},
     onNavigateToAboutSupport: () -> Unit = {},
+    onNavigateToAdmin: () -> Unit = {},
     viewModel: AuthViewModel = hiltViewModel(),
     bookingsViewModel: com.renteasy.app.ui.screens.bookings.MyBookingsViewModel = hiltViewModel(),
     ownerViewModel: com.renteasy.app.ui.screens.owner.OwnerDashboardViewModel = hiltViewModel()
@@ -257,7 +258,11 @@ fun ProfileScreen(
                     badge = if (currentUser == null) { { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp)) } } else null
                 )
                 if (currentUser?.isAdmin == true) {
-                    MenuRow(Icons.Outlined.AdminPanelSettings, "Admin Panel (Web only)")
+                    MenuRow(
+                        icon = Icons.Outlined.AdminPanelSettings,
+                        label = "Admin Control Panel",
+                        onClick = onNavigateToAdmin
+                    )
                 }
                 MenuRow(
                     icon = Icons.Outlined.VerifiedUser,

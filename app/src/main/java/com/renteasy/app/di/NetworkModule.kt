@@ -1,5 +1,6 @@
-package com.renteasy.app.di
+﻿package com.renteasy.app.di
 
+import com.renteasy.app.data.api.AdminApiService
 import com.renteasy.app.data.api.ChapaApiService
 import dagger.Module
 import dagger.Provides
@@ -15,16 +16,23 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideRetrofit(): Retrofit {
-        return Retrofit.Builder()
+    fun provideChapaApiService(): ChapaApiService {
+        val retrofit = Retrofit.Builder()
             .baseUrl("https://api.chapa.co/")
             .addConverterFactory(GsonConverterFactory.create())
             .build()
+
+        return retrofit.create(ChapaApiService::class.java)
     }
 
     @Provides
     @Singleton
-    fun provideChapaApiService(retrofit: Retrofit): ChapaApiService {
-        return retrofit.create(ChapaApiService::class.java)
+    fun provideAdminApiService(): AdminApiService {
+        val retrofit = Retrofit.Builder()
+            .baseUrl("https://renteasy-worker.workers.dev/")
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+
+        return retrofit.create(AdminApiService::class.java)
     }
 }

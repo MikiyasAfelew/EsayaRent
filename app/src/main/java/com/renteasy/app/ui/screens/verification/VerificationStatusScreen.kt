@@ -23,6 +23,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.tasks.await
 import com.renteasy.app.domain.model.UserVerificationLevel
 import com.renteasy.app.ui.navigation.AuthViewModel
 import com.renteasy.app.ui.theme.*
@@ -32,11 +34,28 @@ import com.renteasy.app.ui.theme.*
 fun VerificationStatusScreen(
     onBack: () -> Unit,
     onContactSupport: () -> Unit,
+    onResubmit: () -> Unit = {},
     viewModel: AuthViewModel = hiltViewModel()
 ) {
     val currentUser by viewModel.currentUser.collectAsState()
     val verificationLevel = currentUser?.verificationLevel ?: UserVerificationLevel.BASIC
     val isVerified = verificationLevel == UserVerificationLevel.ID_VERIFIED || verificationLevel == UserVerificationLevel.FULLY_VERIFIED
+
+    val uid = currentUser?.id ?: ""
+    var rejectionReason by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(uid) {
+        if (uid.isNotBlank()) {
+            try {
+                val doc = FirebaseFirestore.getInstance().collection("verifications").document(uid).get().await()
+                rejectionReason = doc.getString("rejectionReason")
+            } catch (e: Exception) {
+                // ignore
+            }
+        }
+    }
+
+    val isRejected = !rejectionReason.isNullOrBlank()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -44,7 +63,11 @@ fun VerificationStatusScreen(
             CenterAlignedTopAppBar(
                 title = {
                     Text(
-                        if (isVerified) "Verified!" else "Verification Status",
+                        when {
+                            isVerified -> "Verified!"
+                            isRejected -> "Verification Rejected"
+                            else -> "Verification Status"
+                        },
                         color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.Bold
                     )
@@ -68,26 +91,33 @@ fun VerificationStatusScreen(
             Spacer(Modifier.height(40.dp))
 
             if (isVerified) {
-                // ──── VERIFIED SUCCESS STATE ────────────────────────────────────
                 VerifiedSuccessContent()
+            } else if (isRejected) {
+                RejectedContent(reason = rejectionReason!!)
             } else {
-                // ──── PENDING REVIEW STATE ──────────────────────────────────────
                 PendingReviewContent()
             }
 
             Spacer(Modifier.weight(1f))
 
-            // --- Footer Buttons ---
             Button(
-                onClick = onBack,
+                onClick = if (isRejected) onResubmit else onBack,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isVerified) VerifiedGreen else MaterialTheme.colorScheme.primary
+                    containerColor = when {
+                        isVerified -> VerifiedGreen
+                        isRejected -> Color(0xFFEF4444)
+                        else -> MaterialTheme.colorScheme.primary
+                    }
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
-                    if (isVerified) "Back to Profile" else "Back to Home",
+                    when {
+                        isVerified -> "Back to Profile"
+                        isRejected -> "Resubmit Verification"
+                        else -> "Back to Home"
+                    },
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -108,11 +138,57 @@ fun VerificationStatusScreen(
     }
 }
 
+@Composable
+private fun RejectedContent(reason: String) {
+    Surface(
+        color = Color(0xFFEF4444).copy(alpha = 0.1f),
+        shape = CircleShape,
+        modifier = Modifier.size(160.dp)
+    ) {
+        Icon(
+            Icons.Rounded.ErrorOutline,
+            contentDescription = null,
+            tint = Color(0xFFEF4444),
+            modifier = Modifier.padding(40.dp)
+        )
+    }
+
+    Spacer(Modifier.height(32.dp))
+    Text(
+        text = "Verification Was Not Approved",
+        style = MaterialTheme.typography.headlineSmall,
+        color = MaterialTheme.colorScheme.onBackground,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center
+    )
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = "Our admin team reviewed your submission and was unable to verify your identity due to the following reason:",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center
+    )
+
+    Spacer(Modifier.height(24.dp))
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.3f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Text("Rejection Reason:", style = MaterialTheme.typography.labelMedium, color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(reason, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
 // ── Verified Success ────────────────────────────────────────────────────────────
 
 @Composable
 private fun VerifiedSuccessContent() {
-    // Pulse animation for the check icon
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val scale by infiniteTransition.animateFloat(
         initialValue = 1f,
@@ -124,7 +200,6 @@ private fun VerifiedSuccessContent() {
         label = "scale"
     )
 
-    // Green gradient circle with animated check
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(160.dp)) {
         Surface(
             shape = CircleShape,
@@ -174,7 +249,6 @@ private fun VerifiedSuccessContent() {
 
     Spacer(Modifier.height(32.dp))
 
-    // Benefits unlocked
     Surface(
         color = VerifiedGreen.copy(alpha = 0.08f),
         shape = RoundedCornerShape(16.dp),
@@ -249,7 +323,6 @@ private fun PendingReviewContent() {
 
     Spacer(Modifier.height(32.dp))
 
-    // --- Timeline ---
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
@@ -279,7 +352,6 @@ private fun PendingReviewContent() {
 
     Spacer(Modifier.height(24.dp))
 
-    // --- What Happens Next ---
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         shape = RoundedCornerShape(12.dp),

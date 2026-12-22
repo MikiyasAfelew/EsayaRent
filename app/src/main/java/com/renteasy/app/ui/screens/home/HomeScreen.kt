@@ -49,6 +49,8 @@ fun HomeScreen(
     val properties by viewModel.properties.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
+    val isOffline by viewModel.isOffline.collectAsState()
+    val lastSynced by viewModel.lastSynced.collectAsState()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -130,16 +132,20 @@ fun HomeScreen(
                             inner()
                         }
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(Icons.Rounded.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(6.dp))
-                    }
                 }
                 Spacer(Modifier.height(24.dp))
+            }
+
+            // ── Offline Cache Banner ─────────────────────────────────────────────
+            if (isOffline) {
+                item {
+                    com.renteasy.app.ui.components.OfflineBanner(
+                        visible = true,
+                        lastSynced = lastSynced,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    Spacer(Modifier.height(20.dp))
+                }
             }
 
             // ── Discovery Feed Title ──
@@ -195,7 +201,10 @@ fun HomeScreen(
             }
 
             // ── Property Feed ────────────────────────────────────────────────────
-            items(properties) { property ->
+            items(
+                items = properties,
+                key = { it.id }
+            ) { property ->
                 DiscoveryCard(
                     property = property,
                     onClick = { onPropertyClick(property.id) }
@@ -284,14 +293,6 @@ fun DiscoveryCard(property: Property, onClick: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
-            }
-
-            Surface(
-                color = MaterialTheme.colorScheme.background.copy(alpha = 0.5f),
-                shape = CircleShape,
-                modifier = Modifier.padding(12.dp).align(Alignment.TopEnd).size(36.dp)
-            ) {
-                Icon(Icons.Rounded.FavoriteBorder, null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.padding(8.dp))
             }
 
             // Price Badge

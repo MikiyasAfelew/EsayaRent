@@ -97,16 +97,26 @@ app/src/main/java/com/renteasy/app
 ### Configuration
 
 #### 1. Setup Firebase Configuration
-Make sure your `google-services.json` file is present in the `app` directory:
+`app/google-services.json` is intentionally tracked for the team's shared Firebase project (`renteasy-app-bfd0a`, package `com.renteasy.app`), with its Android API key restricted to `com.renteasy.app` in Google Cloud Console:
 ```bash
 app/google-services.json
 ```
+- **Authentication & Firestore:** Active on `renteasy-app-bfd0a` (Spark free tier, governed by `firestore.rules` and `firestore.indexes.json`).
+- **File & ID Storage:** Because brand-new Spark projects cannot enable live Firebase Storage without Blaze billing, live avatar, property photo, and private verification document uploads route through **Supabase Storage** (`renteasy-storage`, public `public-media` and private `verifications` buckets) via the Cloudflare Worker (`B2`/`B4`). Local/CI rules tests continue validating `storage.rules` against the Firebase Storage Emulator.
 
-#### 2. Set Up local.properties Credentials
-RentEasy utilizes secure payment gateways. To configure the SDK, add your credentials to the `local.properties` file:
+#### 2. Configure the payments Worker URL
+Checkout opens the Chapa hosted page in Chrome Custom Tabs via the Cloudflare Worker. The Android app holds **no** Chapa secret; the Worker owns payment initialization, verification, and Firestore writes.
+
+The Worker base URL defaults to `https://payments.renteasy.app/`. Override it per build (for example for a staging Worker) with the `renteasy.paymentApiBaseUrl` Gradle property in `gradle.properties`:
 ```properties
-CHAPA_SECRET_KEY=your_chapa_secret_key_here
+renteasy.paymentApiBaseUrl=https://payments-staging.renteasy.app/
 ```
+or at invocation time:
+```bash
+./gradlew assembleDebug -Prenteasy.paymentApiBaseUrl=https://payments-staging.renteasy.app/
+```
+
+The Worker return URL is the deep link `renteasy://payment/return?tx_ref=<txRef>`. The app treats it only as a hint and polls `GET /payments/{txRef}` until the Worker confirms the final state. Date selection (`yyyy-MM-dd`) is sent in UTC.
 
 ### Build & Run
 To compile and run the application locally on an emulator or physical device:
@@ -117,6 +127,9 @@ To compile and run the application locally on an emulator or physical device:
 ./gradlew assembleDebug
 ```
 4. Run the debug build on your connected device.
+
+The interactive OpenStreetMap integration, coordinate backfill, scaling notes, and manual map
+verification checklist are documented in [`docs/OSMDROID_MAP.md`](docs/OSMDROID_MAP.md).
 
 ---
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.renteasy.app.domain.model.PropertyCategory
+import com.renteasy.app.ui.screens.owner.payment.rememberListingCheckoutOpener
 import com.renteasy.app.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -39,25 +41,35 @@ fun AddPropertyScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val openCheckout = rememberListingCheckoutOpener { message ->
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+    }
     
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        uri?.let { selectedUri ->
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        val remaining = AddPropertyViewModel.MAX_IMAGES - uiState.images.size
+        if (remaining <= 0 || uris.isEmpty()) return@rememberLauncherForActivityResult
+        val cached = mutableListOf<String>()
+        uris.take(remaining).forEachIndexed { index, selectedUri ->
             try {
                 val inputStream = context.contentResolver.openInputStream(selectedUri)
-                val tempFile = java.io.File(context.cacheDir, "temp_upload_${System.currentTimeMillis()}.jpg")
+                val tempFile = java.io.File(
+                    context.cacheDir,
+                    "temp_upload_${System.currentTimeMillis()}_$index.jpg"
+                )
                 val outputStream = java.io.FileOutputStream(tempFile)
                 inputStream?.use { input ->
                     outputStream.use { output ->
                         input.copyTo(output)
                     }
                 }
-                viewModel.addImage(tempFile.toURI().toString())
+                cached.add(tempFile.toURI().toString())
             } catch (e: Exception) {
                 android.util.Log.e("AddPropertyScreen", "Failed to cache selected image: ${e.message}", e)
             }
         }
+        viewModel.addImages(cached)
     }
 
     Scaffold(
@@ -156,6 +168,30 @@ fun AddPropertyScreen(
                     label = "District (Sub-city)",
                     placeholder = "e.g. Bole, Kirkos, Yeka"
                 )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Pin on map",
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                PropertyLocationPicker(
+                    latitude = uiState.latitude,
+                    longitude = uiState.longitude,
+                    district = uiState.district,
+                    precision = uiState.locationPrecision,
+                    errorMessage = uiState.locationError,
+                    onLocationSelected = viewModel::updateCoordinates,
+                    onError = viewModel::reportLocationError,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "A district-centre pin is approximate. Tap the map for an exact pin.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp
+                )
             }
 
             // --- Section 4: Features ---
@@ -178,9 +214,10 @@ fun AddPropertyScreen(
                 }
             }
 
-            // --- Section 5: Images (Demo) ---
+            // --- Section 5: Images ---
             item {
-                SectionHeader("Property Images (${uiState.images.size})", Icons.Rounded.Image)
+                val canAddMore = uiState.images.size < AddPropertyViewModel.MAX_IMAGES
+                SectionHeader("Property Images (${uiState.images.size}/${AddPropertyViewModel.MAX_IMAGES})", Icons.Rounded.Image)
                 Spacer(Modifier.height(16.dp))
                 
                 if (uiState.images.isNotEmpty()) {
@@ -189,60 +226,134 @@ fun AddPropertyScreen(
                         modifier = Modifier.padding(bottom = 12.dp)
                     ) {
                         items(uiState.images) { imageUrl ->
-                            Surface(
-                                modifier = Modifier.size(100.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                            ) {
-                                AsyncImage(
-                                    model = imageUrl,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                            Box(modifier = Modifier.size(100.dp)) {
+                                Surface(
+                                    modifier = Modifier.fillMaxSize(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                                ) {
+                                    AsyncImage(
+                                        model = imageUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.removeImage(imageUrl) },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(28.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Remove photo",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier
+                                            .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                                            .padding(2.dp)
+                                            .size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .clickable { photoPickerLauncher.launch("image/*") },
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
+                if (canAddMore) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .clickable { photoPickerLauncher.launch("image/*") },
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        Icon(Icons.Rounded.AddAPhoto, null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Add Photos", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
-                        Text("Supports JPG, PNG", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(Icons.Rounded.AddAPhoto, null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Add Photos (up to ${AddPropertyViewModel.MAX_IMAGES - uiState.images.size} more)", color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
+                            Text("Supports JPG, PNG · Max ${AddPropertyViewModel.MAX_IMAGES} images", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        }
                     }
+                } else {
+                    Text(
+                        "Maximum of ${AddPropertyViewModel.MAX_IMAGES} photos selected. Remove one to replace it.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
+                    )
                 }
             }
 
-            // --- Submit Button ---
+            // --- Submit Button & One-Time 3% Fee Preview ---
             item {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            "One-time Listing Fee (3%)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (uiState.listingFeePreviewEtb > 0) {
+                                "${uiState.listingFeePreviewEtb} ETB (paid once via Chapa — not monthly)"
+                            } else {
+                                "Enter a monthly listing price above to calculate your fee."
+                            },
+                            fontSize = 12.sp,
+                            color = if (uiState.listingFeePreviewEtb > 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Button(
-                    onClick = { viewModel.submitProperty(onNavigateBack) },
+                    onClick = {
+                        viewModel.submitProperty { propertyId ->
+                            viewModel.startListingPayment(
+                                propertyId = propertyId,
+                                onCheckoutReady = { _, checkoutUrl, _ ->
+                                    openCheckout(checkoutUrl)
+                                    onNavigateBack()
+                                },
+                                onError = { msg ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        msg,
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                    onNavigateBack()
+                                }
+                            )
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(16.dp),
-                    enabled = !uiState.isLoading
+                    enabled = uiState.canPayAndPublish
                 ) {
                     if (uiState.isLoading) {
                         CircularProgressIndicator(color = Color.White, modifier = Modifier.size(24.dp))
                     } else {
-                        Text("Publish Listing", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Save Draft & Continue", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                 }
                 

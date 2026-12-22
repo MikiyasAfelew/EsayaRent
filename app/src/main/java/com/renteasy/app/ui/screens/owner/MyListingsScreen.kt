@@ -24,6 +24,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.renteasy.app.domain.model.Property
+import com.renteasy.app.ui.screens.owner.payment.ListingPaymentPhase
+import com.renteasy.app.ui.screens.owner.payment.ListingPaymentStatusCard
+import com.renteasy.app.ui.screens.owner.payment.ListingPaymentViewModel
+import com.renteasy.app.ui.screens.owner.payment.PayListingFeeButton
+import com.renteasy.app.ui.screens.owner.payment.rememberListingCheckoutOpener
 import com.renteasy.app.domain.model.PropertyStatus
 import com.renteasy.app.ui.theme.*
 
@@ -32,17 +37,29 @@ import com.renteasy.app.ui.theme.*
 fun MyListingsScreen(
     onNavigateBack: () -> Unit,
     onAddProperty: () -> Unit,
-    viewModel: OwnerDashboardViewModel = hiltViewModel()
+    viewModel: OwnerDashboardViewModel = hiltViewModel(),
+    paymentViewModel: ListingPaymentViewModel = hiltViewModel(),
+    managementViewModel: ListingManagementViewModel = hiltViewModel()
 ) {
     val properties by viewModel.ownerProperties.collectAsState()
+    val paymentState by paymentViewModel.state.collectAsState()
+    val managementMessage by managementViewModel.message.collectAsState()
+    val isManagementBusy by managementViewModel.isBusy.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("All", "Approved", "Pending")
 
     // Dialog states
     var propertyToDelete by remember { mutableStateOf<Property?>(null) }
     var propertyToEdit by remember { mutableStateOf<Property?>(null) }
+    var propertyToAdjustPrice by remember { mutableStateOf<Property?>(null) }
+    var propertyToCancel by remember { mutableStateOf<Property?>(null) }
     var snackMessage by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val openCheckout = rememberListingCheckoutOpener { message ->
+        snackMessage = message
+        paymentViewModel.reportCheckoutFailure(message)
+    }
 
     LaunchedEffect(snackMessage) {
         snackMessage?.let {
@@ -51,9 +68,30 @@ fun MyListingsScreen(
         }
     }
 
+    LaunchedEffect(paymentState.message) {
+        paymentState.message?.let {
+            snackMessage = it
+            paymentViewModel.consumeMessage()
+        }
+    }
+
+    LaunchedEffect(managementMessage) {
+        managementMessage?.let {
+            snackMessage = it
+            managementViewModel.clearMessage()
+        }
+    }
+
     val filteredProperties = when (selectedTab) {
-        1 -> properties.filter { it.status == PropertyStatus.APPROVED }
-        2 -> properties.filter { it.status == PropertyStatus.PENDING }
+        1 -> properties.filter {
+            it.status == PropertyStatus.APPROVED || it.status == PropertyStatus.AVAILABLE
+        }
+        2 -> properties.filter {
+            it.status == PropertyStatus.DRAFT ||
+                it.status == PropertyStatus.PENDING ||
+                it.status == PropertyStatus.PENDING_REVIEW ||
+                it.status == PropertyStatus.CHANGES_REQUESTED
+        }
         else -> properties
     }
 
@@ -134,12 +172,27 @@ fun MyListingsScreen(
                 contentPadding = PaddingValues(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                if (paymentState.phase != ListingPaymentPhase.IDLE) {
+                    item {
+                        ListingPaymentStatusCard(
+                            state = paymentState,
+                            onRetry = { paymentViewModel.retry(openCheckout) }
+                        )
+                    }
+                }
+
                 items(filteredProperties, key = { it.id }) { property ->
                     ListingCard(
                         property = property,
-                        onApprove = { viewModel.approveProperty(it) },
-                        onEdit = { propertyToEdit = it },
-                        onDelete = { propertyToDelete = it }
+                        onPay = { selected -> paymentViewModel.pay(selected.id, openCheckout) },
+                        isPaymentBusy = paymentState.isBusyFor(property.id) || isManagementBusy,
+                        isPaymentDone = paymentState.phase == ListingPaymentPhase.SUCCESS &&
+                            paymentState.propertyId == property.id,
+                        onEdit = { selected -> propertyToEdit = selected },
+                        onAdjustPrice = { selected -> propertyToAdjustPrice = selected },
+                        onResubmit = { selected -> managementViewModel.resubmitAfterChanges(selected.id) },
+                        onCancel = { selected -> propertyToCancel = selected },
+                        onDelete = { selected -> propertyToDelete = selected }
                     )
                 }
             }
@@ -187,9 +240,45 @@ fun MyListingsScreen(
             onDismiss = { propertyToEdit = null },
             onSave = { updated ->
                 viewModel.updateProperty(updated) { success ->
-                    snackMessage = if (success) "Listing updated successfully!" else "Failed to update listing."
+                    if (success) {
+                        snackMessage = "Listing updated successfully!"
+                        propertyToEdit = null
+                    } else {
+                        snackMessage = "Failed to update listing."
+                    }
                 }
-                propertyToEdit = null
+            }
+        )
+    }
+
+    // ─── Adjust Price Dialog ──────────────────────────────────────────────
+    propertyToAdjustPrice?.let { prop ->
+        AdjustPriceDialog(
+            property = prop,
+            onDismiss = { propertyToAdjustPrice = null },
+            onConfirm = { newPrice ->
+                propertyToAdjustPrice = null
+                managementViewModel.adjustPrice(
+                    propertyId = prop.id,
+                    newPrice = newPrice,
+                    onCheckoutRequired = { txRef, checkoutUrl, deltaFee ->
+                        openCheckout(checkoutUrl)
+                        paymentViewModel.trackPayment(prop.id, txRef, deltaFee)
+                    },
+                    onCompleted = { _ -> }
+                )
+            }
+        )
+    }
+
+    // ─── Cancel Listing Dialog ────────────────────────────────────────────
+    propertyToCancel?.let { prop ->
+        CancelListingDialog(
+            property = prop,
+            onDismiss = { propertyToCancel = null },
+            onConfirm = {
+                propertyToCancel = null
+                managementViewModel.cancelListing(prop.id)
             }
         )
     }
@@ -208,6 +297,8 @@ fun EditListingDialog(
     var description by remember { mutableStateOf(property.description) }
     var bedrooms by remember { mutableStateOf(property.bedrooms.toString()) }
     var bathrooms by remember { mutableStateOf(property.bathrooms.toString()) }
+    val isPaid = property.listingPaymentStatus.equals("PAID", ignoreCase = true)
+    val canSave = title.isNotBlank() && location.isNotBlank() && (isPaid || price.isNotBlank())
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -243,8 +334,12 @@ fun EditListingDialog(
                 )
                 OutlinedTextField(
                     value = price,
-                    onValueChange = { price = it.filter { c -> c.isDigit() } },
+                    onValueChange = { if (!isPaid) price = it.filter { c -> c.isDigit() } },
+                    enabled = !isPaid,
                     label = { Text("Price per Month (ETB)") },
+                    supportingText = if (isPaid) {
+                        { Text("Use Adjust Price to change price on a paid listing.") }
+                    } else null,
                     leadingIcon = { Icon(Icons.Rounded.Payments, null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
@@ -278,6 +373,13 @@ fun EditListingDialog(
                     modifier = Modifier.fillMaxWidth().height(120.dp),
                     shape = RoundedCornerShape(12.dp)
                 )
+                if (!canSave) {
+                    Text(
+                        "Title, location and price are required to save.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         },
         confirmButton = {
@@ -286,14 +388,14 @@ fun EditListingDialog(
                     val updated = property.copy(
                         title = title.trim(),
                         location = location.trim(),
-                        pricePerMonth = price.toIntOrNull() ?: property.pricePerMonth,
+                        pricePerMonth = if (isPaid) property.pricePerMonth else (price.toIntOrNull() ?: property.pricePerMonth),
                         description = description.trim(),
                         bedrooms = bedrooms.toIntOrNull() ?: property.bedrooms,
                         bathrooms = bathrooms.toIntOrNull() ?: property.bathrooms
                     )
                     onSave(updated)
                 },
-                enabled = title.isNotBlank() && location.isNotBlank() && price.isNotBlank(),
+                enabled = canSave,
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Rounded.Save, null, modifier = Modifier.size(16.dp))
@@ -311,8 +413,13 @@ fun EditListingDialog(
 @Composable
 fun ListingCard(
     property: Property,
-    onApprove: (String) -> Unit,
+    onPay: (Property) -> Unit,
+    isPaymentBusy: Boolean,
+    isPaymentDone: Boolean,
     onEdit: (Property) -> Unit,
+    onAdjustPrice: (Property) -> Unit,
+    onResubmit: (Property) -> Unit,
+    onCancel: (Property) -> Unit,
     onDelete: (Property) -> Unit
 ) {
     Surface(
@@ -343,8 +450,9 @@ fun ListingCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 val statusColor = when (property.status) {
-                    PropertyStatus.APPROVED -> VerifiedGreen
-                    PropertyStatus.PENDING -> MaterialTheme.colorScheme.primary
+                    PropertyStatus.APPROVED, PropertyStatus.AVAILABLE -> VerifiedGreen
+                    PropertyStatus.DRAFT, PropertyStatus.PENDING, PropertyStatus.PENDING_REVIEW -> MaterialTheme.colorScheme.primary
+                    PropertyStatus.CHANGES_REQUESTED -> Color(0xFFD97706)
                     else -> MaterialTheme.colorScheme.error
                 }
                 Surface(
@@ -357,8 +465,9 @@ fun ListingCard(
                     ) {
                         Icon(
                             imageVector = when (property.status) {
-                                PropertyStatus.APPROVED -> Icons.Rounded.CheckCircle
-                                PropertyStatus.PENDING -> Icons.Rounded.HourglassEmpty
+                                PropertyStatus.APPROVED, PropertyStatus.AVAILABLE -> Icons.Rounded.CheckCircle
+                                PropertyStatus.DRAFT, PropertyStatus.PENDING, PropertyStatus.PENDING_REVIEW -> Icons.Rounded.HourglassEmpty
+                                PropertyStatus.CHANGES_REQUESTED -> Icons.Rounded.Edit
                                 else -> Icons.Rounded.Cancel
                             },
                             contentDescription = null,
@@ -369,6 +478,8 @@ fun ListingCard(
                         Text(property.status.name, style = MaterialTheme.typography.labelSmall, color = statusColor)
                     }
                 }
+                Spacer(Modifier.width(6.dp))
+                ListingPaymentBadge(property.listingPaymentStatus, property.listingFeePaidTotal)
             }
 
             Spacer(Modifier.height(8.dp))
@@ -390,9 +501,27 @@ fun ListingCard(
                 Text("${property.bedrooms} bed · ${property.bathrooms} bath", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
+            property.adminComment?.takeIf { it.isNotBlank() }?.let { comment ->
+                Spacer(Modifier.height(8.dp))
+                AdminCommentBanner(comment)
+            }
+
             Spacer(Modifier.height(16.dp))
 
-            // ─── Action Row ───────────────────────────────────────────────
+            // ─── Action Rows ──────────────────────────────────────────────
+            val isFeePaid = isPaymentDone ||
+                property.listingPaymentStatus.equals("PAID", ignoreCase = true)
+            val canDelete = property.status == PropertyStatus.DRAFT ||
+                property.status == PropertyStatus.PENDING
+            val canAdjustPrice = property.status != PropertyStatus.CANCELLED &&
+                property.status != PropertyStatus.REJECTED &&
+                property.status != PropertyStatus.RENTED
+            val canResubmit = property.status == PropertyStatus.CHANGES_REQUESTED
+            val canCancel = property.status == PropertyStatus.PENDING_REVIEW ||
+                property.status == PropertyStatus.CHANGES_REQUESTED ||
+                property.status == PropertyStatus.APPROVED ||
+                property.status == PropertyStatus.AVAILABLE
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -409,29 +538,69 @@ fun ListingCard(
                     Text("Edit", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
 
-                // Approve / Status Button
-                if (property.status == PropertyStatus.PENDING) {
-                    Button(
-                        onClick = { onApprove(property.id) },
-                        modifier = Modifier.weight(1f).height(44.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = VerifiedGreen),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Icon(Icons.Rounded.CheckCircle, null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Approve", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
+                // Listing fee is the only owner-side publish action; approval belongs to admin.
+                if (!isFeePaid &&
+                    property.status != PropertyStatus.CANCELLED &&
+                    property.status != PropertyStatus.REJECTED
+                ) {
+                    PayListingFeeButton(
+                        isBusy = isPaymentBusy,
+                        onClick = { onPay(property) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                // Delete Button
-                Surface(
-                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.height(44.dp).width(44.dp)
+                // Delete Button (only for statuses allowed by Firestore rules)
+                if (canDelete) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(44.dp).width(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            IconButton(onClick = { onDelete(property) }, modifier = Modifier.fillMaxSize()) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete listing", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (canAdjustPrice || canResubmit || canCancel) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        IconButton(onClick = { onDelete(property) }, modifier = Modifier.fillMaxSize()) {
-                            Icon(Icons.Rounded.Delete, contentDescription = "Delete listing", tint = MaterialTheme.colorScheme.error)
+                    if (canAdjustPrice) {
+                        OutlinedButton(
+                            onClick = { onAdjustPrice(property) },
+                            enabled = !isPaymentBusy,
+                            modifier = Modifier.weight(1f).height(40.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Adjust Price", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (canResubmit) {
+                        Button(
+                            onClick = { onResubmit(property) },
+                            enabled = !isPaymentBusy,
+                            modifier = Modifier.weight(1f).height(40.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Resubmit", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (canCancel) {
+                        OutlinedButton(
+                            onClick = { onCancel(property) },
+                            enabled = !isPaymentBusy,
+                            modifier = Modifier.weight(1f).height(40.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Text("Cancel", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

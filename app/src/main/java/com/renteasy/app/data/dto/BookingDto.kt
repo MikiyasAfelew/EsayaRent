@@ -18,6 +18,7 @@ data class BookingDto(
     val paymentStatus: String = "UNPAID",
     val createdAt: Long = 0L
 ) {
+    /** Worker-created bookings are never written from the client; this DTO is read-only. */
     fun toDomain(): Booking = Booking(
         id = id,
         propertyId = propertyId,
@@ -29,24 +30,17 @@ data class BookingDto(
         endDate = endDate,
         totalPrice = totalPrice,
         status = try { BookingStatus.valueOf(status) } catch (e: Exception) { BookingStatus.PENDING },
-        paymentStatus = try { PaymentStatus.valueOf(paymentStatus) } catch (e: Exception) { PaymentStatus.UNPAID },
+        paymentStatus = PaymentStatus.fromServer(paymentStatus),
         createdAt = createdAt
     )
-
-    companion object {
-        fun fromDomain(b: Booking) = BookingDto(
-            id = b.id,
-            propertyId = b.propertyId,
-            propertyTitle = b.propertyTitle,
-            propertyImageUrl = b.propertyImageUrl,
-            userId = b.userId,
-            ownerId = b.ownerId,
-            startDate = b.startDate,
-            endDate = b.endDate,
-            totalPrice = b.totalPrice,
-            status = b.status.name,
-            paymentStatus = b.paymentStatus.name,
-            createdAt = b.createdAt
-        )
-    }
 }
+
+/** Client request for a trusted booking status transition. */
+data class UpdateBookingStatusRequest(val status: String)
+
+/** Worker response for a booking status transition. */
+data class BookingStatusData(
+    val id: String? = null,
+    val status: String? = null,
+    val updatedAt: String? = null
+)

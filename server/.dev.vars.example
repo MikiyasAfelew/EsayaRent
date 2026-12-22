@@ -1,0 +1,21 @@
+# Copy to server/.dev.vars for local Wrangler development.
+# NEVER commit .dev.vars or put real secrets in this example file.
+
+# Firebase Admin service account used only by the Worker.
+# Must be a single-line JSON string. The project_id must match
+# FIREBASE_PROJECT_ID in wrangler.toml.
+# Keep the private key server-side only; never put it in the Android app.
+FIREBASE_SERVICE_ACCOUNT={"type":"service_account","project_id":"renteasy-app-bfd0a","private_key_id":"REPLACE_WITH_KEY_ID","private_key":"-----BEGIN PRIVATE KEY-----\\nREPLACE_WITH_PRIVATE_KEY\\n-----END PRIVATE KEY-----\\n","client_email":"REPLACE_WITH_SERVICE_ACCOUNT_EMAIL","client_id":"REPLACE_WITH_CLIENT_ID","auth_uri":"https://accounts.google.com/o/oauth2/auth","token_uri":"https://oauth2.googleapis.com/token","auth_provider_x509_cert_url":"https://www.googleapis.com/oauth2/v1/certs"}
+
+# Payment secrets for the future B3 payment routes. Worker-only.
+CHAPA_SECRET_KEY=REPLACE_WITH_CHAPA_SECRET_KEY
+CHAPA_WEBHOOK_SECRET=REPLACE_WITH_CHAPA_WEBHOOK_SECRET
+
+# FCM project used by future notification routes.
+FCM_PROJECT_ID=renteasy-app-bfd0a
+
+# Supabase Storage project. Service role key is Worker-only.
+SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=REPLACE_WITH_SUPABASE_SERVICE_ROLE_KEY
+SUPABASE_PUBLIC_BUCKET=public-media
+SUPABASE_PRIVATE_BUCKET=verifications

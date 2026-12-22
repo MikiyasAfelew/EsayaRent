@@ -24,9 +24,18 @@ data class PropertyDto(
     val ownerId: String = "",
     val ownerName: String = "",
     val ownerRating: Float = 0f,
+    val averageRating: Float = 0f,
+    val reviewCount: Int = 0,
     val ownerAvatarUrl: String? = null,
     val occupancyRate: Int = 0,
-    val createdAt: Long = 0
+    val createdAt: Long = 0,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationPrecision: String? = LocationPrecision.APPROXIMATE,
+    val listingPaymentStatus: String = "UNPAID",
+    val listingFeePaidTotal: Int = 0,
+    val paidForPrice: Int = 0,
+    val adminComment: String? = null
 ) {
     fun toDomain(): Property = Property(
         id = id,
@@ -77,9 +86,18 @@ data class PropertyDto(
         ownerId = ownerId,
         ownerName = ownerName,
         ownerRating = ownerRating,
+        averageRating = averageRating,
+        reviewCount = reviewCount,
         ownerAvatarUrl = ownerAvatarUrl,
         occupancyRate = occupancyRate,
-        createdAt = createdAt
+        createdAt = createdAt,
+        latitude = latitude,
+        longitude = longitude,
+        locationPrecision = locationPrecision ?: LocationPrecision.APPROXIMATE,
+        listingPaymentStatus = listingPaymentStatus.ifBlank { "UNPAID" },
+        listingFeePaidTotal = listingFeePaidTotal,
+        paidForPrice = paidForPrice,
+        adminComment = adminComment
     )
 
     companion object {
@@ -105,9 +123,18 @@ data class PropertyDto(
             ownerId = p.ownerId,
             ownerName = p.ownerName,
             ownerRating = p.ownerRating,
+            averageRating = p.averageRating,
+            reviewCount = p.reviewCount,
             ownerAvatarUrl = p.ownerAvatarUrl,
             occupancyRate = p.occupancyRate,
-            createdAt = p.createdAt
+            createdAt = p.createdAt,
+            latitude = p.latitude,
+            longitude = p.longitude,
+            locationPrecision = p.locationPrecision,
+            listingPaymentStatus = p.listingPaymentStatus,
+            listingFeePaidTotal = p.listingFeePaidTotal,
+            paidForPrice = p.paidForPrice,
+            adminComment = p.adminComment
         )
     }
 }
