@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,27 +46,37 @@ fun ProfileScreen(
     onNavigateToPriceAlerts: () -> Unit = {},
     onNavigateToBookings: () -> Unit = {},
     onNavigateToAboutSupport: () -> Unit = {},
-    onNavigateToMessages: () -> Unit = {},
-    onNavigateToPaymentMethods: () -> Unit = {},
+    onNavigateToAdmin: () -> Unit = {},
     viewModel: AuthViewModel = hiltViewModel(),
     bookingsViewModel: com.renteasy.app.ui.screens.bookings.MyBookingsViewModel = hiltViewModel(),
-    ownerViewModel: com.renteasy.app.ui.screens.owner.OwnerDashboardViewModel = hiltViewModel(),
-    savedHomesViewModel: com.renteasy.app.ui.screens.saved.SavedHomesViewModel = hiltViewModel()
+    ownerViewModel: com.renteasy.app.ui.screens.owner.OwnerDashboardViewModel = hiltViewModel()
 ) {
     val currentUser by viewModel.currentUser.collectAsState(initial = null)
-    val uriHandler = LocalUriHandler.current
     var showSignInPrompt by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val isOwner = currentUser?.isOwner == true
     val myBookings by bookingsViewModel.renterBookings.collectAsState()
-    val savedHomes by savedHomesViewModel.savedProperties.collectAsState()
     val ownerEarnings by ownerViewModel.totalEarnings.collectAsState()
     val ownerOccupancy by ownerViewModel.occupancyRate.collectAsState()
 
-    // Supabase URLs and legacy Base64 data URIs are both handled asynchronously by Coil.
-    // Keep the model as String?; do not decode image bytes during composition.
-    val avatarImageModel: String? = currentUser?.avatarUrl?.takeIf { it.isNotBlank() }
+    // Compute the image model: ByteArray for base64 avatars, String for https URLs, null for letter fallback
+    // Explicitly typed as Any? so Kotlin uses Any.equals() at the null-check site
+    val avatarImageModel: Any? = remember(currentUser?.avatarUrl) {
+        val url = currentUser?.avatarUrl
+        when {
+            url.isNullOrBlank() -> null           // show letter avatar
+            url.startsWith("data:image") -> {     // base64 encoded — convert to ByteArray for Coil
+                try {
+                    val base64Part = url.substringAfter("base64,")
+                    android.util.Base64.decode(base64Part, android.util.Base64.DEFAULT)
+                } catch (e: Exception) {
+                    null                           // decode failed — fall back to letter avatar
+                }
+            }
+            else -> url                            // normal https:// URL
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -188,7 +197,7 @@ fun ProfileScreen(
                         StatBox(Modifier.weight(1f), "$ownerOccupancy%", "Occupancy")
                     } else {
                         StatBox(Modifier.weight(1f), myBookings.size.toString(), "Bookings")
-                        StatBox(Modifier.weight(1f), savedHomes.size.toString(), "Saved")
+                        StatBox(Modifier.weight(1f), "0", "Saved") // TBD
                     }
                 }
             }
@@ -201,7 +210,7 @@ fun ProfileScreen(
                 ProfileMenuSection(title = "Owner Control Panel") {
                     MenuRow(Icons.Outlined.AddBusiness, "Add New Property", onClick = onAddProperty)
                     MenuRow(Icons.Outlined.HomeWork, "My Listings", onClick = onNavigateToMyListings)
-                    MenuRow(Icons.Outlined.Analytics, "Earnings & Insights", onClick = onNavigateToBookings)
+                    MenuRow(Icons.Outlined.Analytics, "Earnings & Insights")
                     MenuRow(Icons.AutoMirrored.Outlined.ContactSupport, "Owner Support", onClick = onNavigateToAboutSupport)
                 }
             } else {
@@ -251,21 +260,10 @@ fun ProfileScreen(
                 if (currentUser?.isAdmin == true) {
                     MenuRow(
                         icon = Icons.Outlined.AdminPanelSettings,
-                        label = "Admin Panel",
-                        onClick = {
-                            uriHandler.openUri("https://renteasy-worker.renteasy-dev.workers.dev/admin")
-                        }
+                        label = "Admin Control Panel",
+                        onClick = onNavigateToAdmin
                     )
                 }
-                MenuRow(
-                    icon = Icons.Outlined.CreditCard,
-                    label = "Payment Methods",
-                    onClick = {
-                        if (currentUser == null) showSignInPrompt = true
-                        else onNavigateToPaymentMethods()
-                    },
-                    badge = if (currentUser == null) { { Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp)) } } else null
-                )
                 MenuRow(
                     icon = Icons.Outlined.VerifiedUser,
                     label = "Identity Verification",
@@ -290,11 +288,6 @@ fun ProfileScreen(
                             )
                         }
                     }
-                )
-                MenuRow(
-                    icon = Icons.Rounded.MarkEmailUnread,
-                    label = "Messages",
-                    onClick = onNavigateToMessages
                 )
                 MenuRow(
                     icon = Icons.AutoMirrored.Outlined.ContactSupport,

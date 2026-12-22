@@ -38,6 +38,7 @@ import com.renteasy.app.ui.screens.welcome.WelcomeScreen
 import com.renteasy.app.ui.screens.profile.EditProfileScreen
 import com.renteasy.app.ui.screens.profile.PaymentMethodsScreen
 import com.renteasy.app.ui.screens.PlaceholderScreen
+import com.renteasy.app.ui.screens.admin.*
 import com.renteasy.app.ui.screens.saved.SavedHomesScreen
 import com.renteasy.app.ui.screens.alerts.PriceAlertsScreen
 import kotlinx.coroutines.launch
@@ -209,33 +210,16 @@ fun RentEasyNavGraph(
 
         // --- Shared Flow ---
         composable(Screen.Bookings.route) {
-            val user by authViewModel.currentUser.collectAsState()
-            if (user?.isOwner == true) {
-                OwnerDashboardScreen(
-                    onAddListing = { navController.navigate(Screen.AddProperty.route) },
-                    onNavigateToVerification = {
-                        if (user != null && user!!.verificationLevel != com.renteasy.app.domain.model.UserVerificationLevel.BASIC) {
-                            navController.navigate(Screen.VerificationStatus.route)
-                        } else {
-                            navController.navigate(Screen.IdentityVerification.route)
-                        }
-                    },
-                    onNavigateToMyListings = {
-                        navController.navigate(Screen.MyListings.route)
+            MyBookingsScreen(
+                onSignInRequired = {
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
                     }
-                )
-            } else {
-                MyBookingsScreen(
-                    onSignInRequired = {
-                        navController.navigate(Screen.Login.route) {
-                            popUpTo(0) { inclusive = true }
-                        }
-                    },
-                    onContactOwner = { ownerId, ownerName, title, price, image ->
-                        navController.navigate(Screen.Chat.createRoute(ownerId, ownerName, title, price, image))
-                    }
-                )
-            }
+                },
+                onContactOwner = { ownerId, ownerName, title, price, image ->
+                    navController.navigate(Screen.Chat.createRoute(ownerId, ownerName, title, price, image))
+                }
+            )
         }
         
         composable(Screen.Profile.route) {
@@ -274,11 +258,8 @@ fun RentEasyNavGraph(
                 onNavigateToAboutSupport = {
                     navController.navigate(Screen.AboutSupport.route)
                 },
-                onNavigateToMessages = {
-                    navController.navigate(Screen.Messages.route)
-                },
-                onNavigateToPaymentMethods = {
-                    navController.navigate(Screen.PaymentMethods.route)
+                onNavigateToAdmin = {
+                    navController.navigate(Screen.AdminDashboard.route)
                 }
             )
         }
@@ -297,24 +278,13 @@ fun RentEasyNavGraph(
 
         composable(
             route = Screen.PropertyDetail.route,
-            arguments = listOf(navArgument("propertyId") { type = NavType.StringType }),
-            deepLinks = listOf(
-                androidx.navigation.navDeepLink { uriPattern = "https://renteasy.app/p/{propertyId}" },
-                androidx.navigation.navDeepLink { uriPattern = "renteasy://property/{propertyId}" }
-            )
+            arguments = listOf(navArgument("propertyId") { type = NavType.StringType })
         ) { backStackEntry ->
             val propertyId = backStackEntry.arguments?.getString("propertyId") ?: ""
             PropertyDetailScreen(
                 propertyId = propertyId,
                 onBack = { navController.popBackStack() },
-                onBookNow = {
-                    navController.navigate(Screen.Bookings.route) {
-                        launchSingleTop = true
-                    }
-                },
-                onPayAndBook = {
-                    navController.navigate(Screen.Checkout.createRoute(propertyId))
-                },
+                onBookNow = { navController.navigate(Screen.Checkout.createRoute(propertyId)) },
                 onMessageClick = { ownerId, ownerName, title, price, image ->
                     navController.navigate(Screen.Chat.createRoute(ownerId, ownerName, title, price, image))
                 },
@@ -392,10 +362,83 @@ fun RentEasyNavGraph(
         composable(Screen.VerificationStatus.route) {
             VerificationStatusScreen(
                 onBack = { navController.popBackStack() },
-                onContactSupport = {
-                    navController.navigate(Screen.AboutSupport.route)
+                onContactSupport = { /* Action */ },
+                onResubmit = {
+                    navController.navigate(Screen.IdentityVerification.route) {
+                        popUpTo(Screen.VerificationStatus.route) { inclusive = true }
+                    }
                 }
             )
+        }
+
+        // --- Admin Flow (Protected by custom claims) ---
+        composable(Screen.AdminDashboard.route) {
+            val user by authViewModel.currentUser.collectAsState(initial = null)
+            if (user?.isAdmin == true) {
+                AdminDashboardScreen(
+                    onBack = { navController.popBackStack() },
+                    onNavigateToVerifications = { navController.navigate(Screen.AdminVerification.route) },
+                    onNavigateToProperties = { navController.navigate(Screen.AdminProperties.route) },
+                    onNavigateToAudit = { navController.navigate(Screen.AdminAudit.route) }
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.AdminDashboard.route) { inclusive = true }
+                    }
+                }
+            }
+        }
+
+        composable(Screen.AdminVerification.route) {
+            val user by authViewModel.currentUser.collectAsState(initial = null)
+            val adminViewModel: AdminViewModel = hiltViewModel()
+            if (user?.isAdmin == true) {
+                AdminVerificationScreen(
+                    onBack = { navController.popBackStack() },
+                    viewModel = adminViewModel
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.AdminVerification.route) { inclusive = true }
+                    }
+                }
+            }
+        }
+
+        composable(Screen.AdminProperties.route) {
+            val user by authViewModel.currentUser.collectAsState(initial = null)
+            val adminViewModel: AdminViewModel = hiltViewModel()
+            if (user?.isAdmin == true) {
+                AdminPropertyModerationScreen(
+                    onBack = { navController.popBackStack() },
+                    viewModel = adminViewModel
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.AdminProperties.route) { inclusive = true }
+                    }
+                }
+            }
+        }
+
+        composable(Screen.AdminAudit.route) {
+            val user by authViewModel.currentUser.collectAsState(initial = null)
+            val adminViewModel: AdminViewModel = hiltViewModel()
+            if (user?.isAdmin == true) {
+                AdminAuditScreen(
+                    onBack = { navController.popBackStack() },
+                    viewModel = adminViewModel
+                )
+            } else {
+                LaunchedEffect(Unit) {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.AdminAudit.route) { inclusive = true }
+                    }
+                }
+            }
         }
 
         composable(
@@ -405,40 +448,7 @@ fun RentEasyNavGraph(
             val propertyId = backStackEntry.arguments?.getString("propertyId") ?: ""
             CheckoutScreen(
                 propertyId = propertyId,
-                onBack = { navController.popBackStack() },
-                onViewBookings = {
-                    navController.navigate(Screen.Bookings.route) {
-                        launchSingleTop = true
-                    }
-                }
-            )
-        }
-
-        composable(
-            route = Screen.PaymentReturn.route,
-            arguments = listOf(
-                navArgument("tx_ref") {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                }
-            ),
-            deepLinks = listOf(
-                androidx.navigation.navDeepLink {
-                    uriPattern = "renteasy://payment/return?tx_ref={tx_ref}"
-                }
-            )
-        ) { backStackEntry ->
-            val txRef = backStackEntry.arguments?.getString("tx_ref")
-            CheckoutScreen(
-                propertyId = null,
-                resumeTxRef = txRef,
-                onBack = { navController.popBackStack() },
-                onViewBookings = {
-                    navController.navigate(Screen.Bookings.route) {
-                        launchSingleTop = true
-                    }
-                }
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -459,12 +469,6 @@ fun RentEasyNavGraph(
 
         composable(Screen.AboutSupport.route) {
             com.renteasy.app.ui.screens.profile.AboutSupportScreen(
-                onNavigateBack = { navController.popBackStack() }
-            )
-        }
-
-        composable(Screen.Messages.route) {
-            com.renteasy.app.ui.screens.messages.MessagesScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
         }

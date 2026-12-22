@@ -44,17 +44,13 @@ sealed class Screen(val route: String) {
     object SavedHomes : Screen("saved_homes")
     object PriceAlerts : Screen("price_alerts")
     object AboutSupport : Screen("about_support")
-    object Messages : Screen("messages")
     
     object Checkout : Screen("checkout/{propertyId}") {
         fun createRoute(propertyId: String) = "checkout/$propertyId"
     }
 
-    /** Chapa redirects here after hosted checkout: `renteasy://payment/return?tx_ref=...`. */
-    object PaymentReturn : Screen("payment_return?tx_ref={tx_ref}") {
-        fun createRoute(txRef: String): String {
-            val encoded = java.net.URLEncoder.encode(txRef, "UTF-8")
-            return "payment_return?tx_ref=$encoded"
-        }
-    }
+    object AdminDashboard : Screen("admin_dashboard")
+    object AdminVerification : Screen("admin_verification")
+    object AdminProperties : Screen("admin_properties")
+    object AdminAudit : Screen("admin_audit")
 }
